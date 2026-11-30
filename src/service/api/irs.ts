@@ -893,6 +893,8 @@ export interface UmMarketStatsQuery {
   range?: string;
   /** pe_ttm / pb_mrq / ps_ttm / dy_ttm，默认 pe_ttm */
   metric?: string;
+  /** K 线周期：day / week / month / year，默认 day（只作用于 kline 块） */
+  period?: string;
 }
 
 /** 标的估值与走势聚合数据（GET /irs/um-market-stats） */

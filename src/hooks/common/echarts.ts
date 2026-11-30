@@ -3,6 +3,8 @@ import { useElementSize } from '@vueuse/core';
 import * as echarts from 'echarts/core';
 import {
   BarChart,
+  CandlestickChart,
+  CustomChart,
   GaugeChart,
   LineChart,
   PictorialBarChart,
@@ -13,6 +15,8 @@ import {
 } from 'echarts/charts';
 import type {
   BarSeriesOption,
+  CandlestickSeriesOption,
+  CustomSeriesOption,
   GaugeSeriesOption,
   LineSeriesOption,
   PictorialBarSeriesOption,
@@ -22,18 +26,23 @@ import type {
   ScatterSeriesOption
 } from 'echarts/charts';
 import {
+  DataZoomInsideComponent,
+  DataZoomSliderComponent,
   DatasetComponent,
   GridComponent,
   LegendComponent,
+  MarkLineComponent,
   TitleComponent,
   ToolboxComponent,
   TooltipComponent,
   TransformComponent
 } from 'echarts/components';
 import type {
+  DataZoomComponentOption,
   DatasetComponentOption,
   GridComponentOption,
   LegendComponentOption,
+  MarkLineComponentOption,
   TitleComponentOption,
   ToolboxComponentOption,
   TooltipComponentOption
@@ -44,6 +53,8 @@ import { useThemeStore } from '@/store/modules/theme';
 
 export type ECOption = echarts.ComposeOption<
   | BarSeriesOption
+  | CandlestickSeriesOption
+  | CustomSeriesOption
   | LineSeriesOption
   | PieSeriesOption
   | ScatterSeriesOption
@@ -56,18 +67,28 @@ export type ECOption = echarts.ComposeOption<
   | TooltipComponentOption
   | GridComponentOption
   | ToolboxComponentOption
+  | DataZoomComponentOption
   | DatasetComponentOption
+  | MarkLineComponentOption
 >;
 
+// 2026-11-30 增 CandlestickChart（K 线）与 DataZoom 组件（标的抽屉 K 线走势图）；
+// MarkLineComponent 必须显式注册——按需注册模式下漏注册时 markLine 配置会被静默忽略
+// （K 线档位虚线第一次不渲染的根因），且不报任何错
 echarts.use([
   TitleComponent,
   LegendComponent,
   TooltipComponent,
   GridComponent,
+  MarkLineComponent,
+  DataZoomInsideComponent,
+  DataZoomSliderComponent,
   DatasetComponent,
   TransformComponent,
   ToolboxComponent,
   BarChart,
+  CandlestickChart,
+  CustomChart,
   LineChart,
   PieChart,
   ScatterChart,

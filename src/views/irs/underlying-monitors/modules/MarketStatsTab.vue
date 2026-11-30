@@ -8,18 +8,22 @@
  *
  * 估值序列与累计收益率/回撤合并为一张三轴对照图（ValuationTrendChart）：
  * 后端 performance 只随区间变、与指标无关，任意指标都带同期走势对照。
+ * 2026-11-30 增 K 线走势区（KLineChart）：OHLCV + 均线 + MACD，
+ * 数值全部来自同一接口的 kline 块（后端算好再切片），前端零口径计算。
  *
  * 无数据标的（GC00Y / SPX 无估值与日频行情）走主表行情字段降级，
  * 明确写成「非累计收益率、非回撤」，不用实时价凑数。
  */
 import { computed, onMounted, ref, watch } from 'vue';
 import { fetchUmMarketStats } from '@/service/api';
+import KLineChart from './KLineChart.vue';
 import ValuationTrendChart from './ValuationTrendChart.vue';
 import SectionBar from './SectionBar.vue';
 
 defineOptions({ name: 'UnderlyingMarketStatsTab' });
 
-const props = defineProps<{ symbol: string }>();
+/** tiers：五档（档名+档位价，升序），由抽屉从主表归一传入；有值时 K 线图右侧渲染档位带 */
+const props = defineProps<{ symbol: string; tiers?: { name: string; price: number }[] | null }>();
 
 const RANGE_OPTIONS = [
   { label: '近 1 年', value: '1y' },
@@ -35,6 +39,13 @@ const METRIC_OPTIONS = [
   { label: 'PS(TTM)', value: 'ps_ttm' },
   { label: '股息率(%)', value: 'dy_ttm' }
 ];
+/** K 线周期（2026-11-30）：切周期只影响 kline 块，但整组重拉与区间/指标同一模式 */
+const PERIOD_OPTIONS = [
+  { label: '日', value: 'day' },
+  { label: '周', value: 'week' },
+  { label: '月', value: 'month' },
+  { label: '年', value: 'year' }
+];
 const METRIC_KEYS = ['pe_ttm', 'pb_mrq', 'ps_ttm', 'dy_ttm'] as const;
 const METRIC_NAMES: Record<string, string> = {
   pe_ttm: 'PE(TTM)',
@@ -43,9 +54,10 @@ const METRIC_NAMES: Record<string, string> = {
   dy_ttm: '股息率(%)'
 };
 
-/** 默认区间近 10 年、默认指标 PE(TTM)（2026-11-09 用户改拍板，原 5y） */
+/** 默认区间近 10 年、默认指标 PE(TTM)（2026-11-09 用户改拍板，原 5y）；K 线默认日周期 */
 const range = ref('10y');
 const metric = ref('pe_ttm');
+const period = ref('day');
 const stats = ref<Api.Irs.UmMarketStats | null>(null);
 const loading = ref(false);
 const loadError = ref(false);
@@ -59,7 +71,8 @@ async function load() {
   const { data, error } = await fetchUmMarketStats({
     symbol: props.symbol,
     range: range.value,
-    metric: metric.value
+    metric: metric.value,
+    period: period.value
   });
   if (cur !== seq) return;
   loading.value = false;
@@ -72,7 +85,7 @@ async function load() {
 }
 
 onMounted(load);
-watch(() => [props.symbol, range.value, metric.value], load);
+watch(() => [props.symbol, range.value, metric.value, period.value], load);
 
 function fmt(v: number | null | undefined, digits = 2): string {
   return v == null || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(digits);
@@ -282,21 +295,54 @@ const subjectLabel = computed(() => {
             :cum-return="stats.performance?.cum_return ?? []"
             :drawdown="stats.performance?.drawdown ?? []"
           />
-          <div v-if="stats.performance" class="mt-8px text-12px op-60">
+          <!--
+ <div v-if="stats.performance" class="mt-8px text-12px op-60">
             首日收盘 {{ fmt(stats.performance.first_close, 4) }} → 末日 {{ fmt(stats.performance.last_close, 4) }}；
             回撤为区间内相对历史峰值，最大回撤是本区间值、不是全史；不补实时价。
+          </div> 
+-->
+        </section>
+
+        <!--
+ ⑤ K 线走势：OHLCV + MA5/20/60/90/120/250 + MACD(12,26,9)，全部后端算好再切片；
+             周期切换（日/周/月/年）只改 kline 块的重采样口径 
+-->
+        <section v-if="stats.kline" class="mb-16px">
+          <SectionBar title="K 线走势">
+            <div class="flex flex-wrap items-center gap-12px">
+              <NRadioGroup v-model:value="period" name="kline-period" size="small">
+                <NRadioButton v-for="p in PERIOD_OPTIONS" :key="p.value" :value="p.value" :label="p.label" />
+              </NRadioGroup>
+              <span class="text-12px op-60">
+                MA5/20/60/90/120/250 · MACD(12,26,9) ·
+                {{ stats.performance?.adjust === 'post' ? '个股后复权价' : '指数不复权点位' }} ·
+                成交量为上游原始单位（个股=股） · 默认展示末尾 120 根，滚轮/滑块缩放
+              </span>
+            </div>
+          </SectionBar>
+          <KLineChart :kline="stats.kline" :tiers="tiers" />
+          <!--
+ <div v-if="tiers" class="mt-8px text-12px op-60">
+            右侧档位带按主表五档价分段（绿=极低 → 红=极高），红色游标为最新收盘所处位置；档位带与 K 线共用同一价格轴。
           </div>
+          <div class="mt-8px text-12px op-60">
+            均线与 MACD 基于同一条去重后的收盘价序列（区间起点前 400 自然日预热计算、输出按区间切片，保证首日即有 MA250）；
+            切换区间/指标时整块重拉，与上方对照图同一数据口径。
+          </div> 
+-->
         </section>
 
         <!-- 口径脚注 -->
-        <div class="rounded-8px p-12px text-12px leading-20px op-60" style="border: 1px solid rgba(128, 128, 128, 0.2)">
+        <!--
+ <div class="rounded-8px p-12px text-12px leading-20px op-60" style="border: 1px solid rgba(128, 128, 128, 0.2)">
           口径：分位来自
           <code>irs_um_percentile</code>
           最新截面（不做历史分位曲线，按日历史分位表尚未同步到最新）； 估值曲线是原始值序列。累计收益率 =
           区间首日收盘价归一，
           <b>不含杠杆、持仓成本与费用，不等于账户收益率</b>
           ； 个股用后复权价、指数用不复权点位。所有数值由后端计算，前端只渲染。
-        </div>
+        </div> 
+-->
       </template>
 
       <div v-else class="py-40px text-center text-gray-400">载入中…</div>

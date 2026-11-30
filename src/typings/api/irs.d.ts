@@ -883,6 +883,28 @@ declare namespace Api {
       last_close: number;
     }
 
+    /** K 线块（2026-11-30）：OHLCV 原值 + 均线/MACD，后端算好再按区间切片，日期与 performance.dates 对齐 */
+    interface UmMarketKline {
+      dates: string[];
+      open: (number | null)[];
+      high: (number | null)[];
+      low: (number | null)[];
+      close: (number | null)[];
+      /** 上游原始单位（个股=股），前端只做万/亿缩写展示，不换算手数 */
+      volume: (number | null)[];
+      /** MA5/20/60/90/120/250（2026-11-30 用户调参）：close 简单滑动平均，预热不足的头部为 null */
+      ma: {
+        ma5: (number | null)[];
+        ma20: (number | null)[];
+        ma60: (number | null)[];
+        ma90: (number | null)[];
+        ma120: (number | null)[];
+        ma250: (number | null)[];
+      };
+      /** MACD(12,26,9)：DIF=EMA12−EMA26、DEA=EMA9(DIF)、BAR=2×(DIF−DEA)，A 股标准参数 */
+      macd: { dif: (number | null)[]; dea: (number | null)[]; bar: (number | null)[] };
+    }
+
     /** 无估值/行情标的的降级展示（主表行情字段） */
     interface UmMarketFallback {
       price: number | null;
@@ -904,17 +926,21 @@ declare namespace Api {
       stale_days: number | null;
     }
 
-    /** GET /irs/um-market-stats 响应：四块数据一次返回 */
+    /** GET /irs/um-market-stats 响应：五块数据一次返回（2026-11-30 增 K 线块） */
     interface UmMarketStats {
       symbol: string;
       subject_type: string | null;
       range: string;
+      /** K 线周期：day / week / month / year（只作用于 kline 块，2026-11-30） */
+      period: string;
       metric: string;
       metric_label: string;
       coverage: { percentile: boolean; valuation: boolean; price: boolean };
       percentile: UmMarketPercentile | null;
       valuation: UmMarketValuation | null;
       performance: UmMarketPerformance | null;
+      /** K 线块（OHLCV + 均线 + MACD），无日频行情时为 null */
+      kline: UmMarketKline | null;
       fallback: UmMarketFallback | null;
       freshness: UmMarketFreshness;
       /** 无数据 / 部分缺失时的人话说明 */

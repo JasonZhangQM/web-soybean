@@ -14,6 +14,7 @@ import { NButton, NTag } from 'naive-ui';
 import { fetchUnderlyingMonitorDetail, syncIrs, type UnderlyingMonitorDetail } from '@/service/api';
 import { executeSync } from '@/utils/sync-feedback';
 import { fmtPrice } from '@/views/irs/risk-board/modules/utils';
+import { TIER_NAMES, TIER_BANDS, toSubjectRow } from '@/views/risk/modules/types';
 import OverviewTab from './OverviewTab.vue';
 import MarketStatsTab from './MarketStatsTab.vue';
 import FinanceTab from './FinanceTab.vue';
@@ -54,6 +55,21 @@ const visible = computed({
 });
 
 const um = computed(() => detail.value?.um ?? props.row);
+
+/**
+ * K 线右侧档位带的五档（2026-11-30）：主表 pp_el…pp_eh 归一为「档名+档位价」升序数组。
+ * 五档齐全且严格递增才返回，否则 null（K 线图不渲染档位带，防手填错序数据画歪）。
+ * 与 /risk 刻度条同一套归一（toSubjectRow.pp）与递增判据，不另写一份口径。
+ */
+const klineTiers = computed(() => {
+  const row = um.value;
+  if (!row) return null;
+  const pp = toSubjectRow(row).pp;
+  if (!pp) return null;
+  const seq = TIER_BANDS.map(b => pp[b] as number);
+  if (!seq.every((v, i) => i === 0 || seq[i - 1] < v)) return null;
+  return TIER_BANDS.map(b => ({ name: TIER_NAMES[b], price: pp[b] as number }));
+});
 
 const title = computed(() => {
   const v = um.value;
@@ -205,7 +221,7 @@ defineExpose({ refresh: () => load(false) });
           </NTabPane>
           <!-- 估值与走势（2026-11-08）：懒加载，一次拉分位/估值/收益/回撤；关联键用 symbol -->
           <NTabPane name="market" tab="估值与走势" display-directive="show:lazy">
-            <MarketStatsTab :symbol="detail.um.symbol" />
+            <MarketStatsTab :symbol="detail.um.symbol" :tiers="klineTiers" />
           </NTabPane>
           <!-- 财务分析（2026-11-17）：懒加载，年报序列 + 快照卡；个股/指数统一 symbol 零分流 -->
           <NTabPane name="finance" tab="财务分析" display-directive="show:lazy">
