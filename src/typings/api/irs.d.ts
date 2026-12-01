@@ -938,6 +938,8 @@ declare namespace Api {
       coverage: { percentile: boolean; valuation: boolean; price: boolean };
       percentile: UmMarketPercentile | null;
       valuation: UmMarketValuation | null;
+      /** 估值分位历史（对照图叠加线，2026-12-01）：按日落盘表 10 年窗口分位序列；无历史行的标的为 null */
+      pct_hist: { window: string; dates: string[]; values: (number | null)[] } | null;
       performance: UmMarketPerformance | null;
       /** K 线块（OHLCV + 均线 + MACD），无日频行情时为 null */
       kline: UmMarketKline | null;

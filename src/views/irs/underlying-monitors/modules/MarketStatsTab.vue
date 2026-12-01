@@ -235,10 +235,12 @@ const subjectLabel = computed(() => {
               </div>
             </div>
           </div>
-          <div class="mt-8px text-12px op-60">
+          <!--
+ <div class="mt-8px text-12px op-60">
             股息率数字为原始分位、染色按便宜度反向（高股息=便宜）。锚点 {{ stats.percentile.as_of ?? '—' }} · 上游末日
             {{ stats.percentile.source_as_of ?? '—' }} · 落盘 {{ stats.percentile.calc_at ?? '—' }}
-          </div>
+          </div> 
+-->
         </section>
         <NAlert v-else-if="stats.coverage.price || stats.coverage.valuation" type="info" class="mb-12px">
           最新估值分位截面缺失（该标的未落盘），分位区不展示；其余数据照常。
@@ -291,6 +293,9 @@ const subjectLabel = computed(() => {
             :metric-label="stats.valuation ? stats.metric_label : null"
             :val-dates="stats.valuation?.dates ?? []"
             :val-values="stats.valuation?.values ?? []"
+            :pct-dates="stats.pct_hist?.dates ?? []"
+            :pct-values="stats.pct_hist?.values ?? []"
+            :pct-window="stats.pct_hist?.window ?? null"
             :perf-dates="stats.performance?.dates ?? []"
             :cum-return="stats.performance?.cum_return ?? []"
             :drawdown="stats.performance?.drawdown ?? []"
@@ -316,7 +321,7 @@ const subjectLabel = computed(() => {
               <span class="text-12px op-60">
                 MA5/20/60/90/120/250 · MACD(12,26,9) ·
                 {{ stats.performance?.adjust === 'post' ? '个股后复权价' : '指数不复权点位' }} ·
-                成交量为上游原始单位（个股=股） · 默认展示末尾 120 根，滚轮/滑块缩放
+                成交量为上游原始单位（个股=股） · 默认全区间显示，滚轮/滑块缩放
               </span>
             </div>
           </SectionBar>

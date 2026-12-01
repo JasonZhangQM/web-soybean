@@ -10,6 +10,11 @@
  *
  * 任意指标切换都由父级整包重拉（performance 与 metric 无关、只随区间变），
  * 本组件只认 props：无估值序列时隐藏估值轴、仅画走势两条线，反之亦然。
+ *
+ * 2026-12-01 增估值分位历史叠加线（pct* props）：后端从按日落盘表
+ * `bds_valuation_percentile` 取 10 年窗口分位序列（与分位卡片「10 年分位」同口径同源），
+ * 本组件画在第 4 条 y 轴（0~100 固定域、右轴 offset 112）上，琥珀色虚线，
+ * 与估值原始值/收益/回撤共日期并集对齐（缺日补 null 断线）。
  */
 import { computed, watch } from 'vue';
 import { useEcharts } from '@/hooks/common/echarts';
@@ -22,6 +27,11 @@ interface Props {
   /** 估值交易日（升序），与 valValues 对齐；无估值传空数组 */
   valDates: string[];
   valValues: (number | null)[];
+  /** 分位历史观察日（升序，2026-12-01），与 pctValues 对齐；无历史传空数组 */
+  pctDates: string[];
+  pctValues: (number | null)[];
+  /** 分位窗口标签（如 '10y'），仅用于图例名；null = 无分位历史 */
+  pctWindow: string | null;
   /** 行情交易日（升序），与 cumReturn / drawdown 对齐；无行情传空数组 */
   perfDates: string[];
   cumReturn: (number | null)[];
@@ -30,25 +40,29 @@ interface Props {
 
 const props = defineProps<Props>();
 
-// 系列固定取色：估值蓝、收益率青、回撤绿（沿用合并前两张图的主色习惯）
+// 系列固定取色：估值蓝、收益率青、回撤绿、分位琥珀虚线（沿用合并前主色习惯）
 const C_VAL = '#5da8ff';
 const C_CUM = '#26deca';
 const C_DD = '#3b9a4b';
+const C_PCT = '#f5a623';
 
 /** 两列日期取并集（ISO 字符串字典序即时间序），各系列按 Map 补位、缺日填 null */
 const merged = computed(() => {
   const valMap = new Map<string, number | null>();
   props.valDates.forEach((d, i) => valMap.set(d, props.valValues[i] ?? null));
+  const pctMap = new Map<string, number | null>();
+  props.pctDates.forEach((d, i) => pctMap.set(d, props.pctValues[i] ?? null));
   const cumMap = new Map<string, number | null>();
   const ddMap = new Map<string, number | null>();
   props.perfDates.forEach((d, i) => {
     cumMap.set(d, props.cumReturn[i] ?? null);
     ddMap.set(d, props.drawdown[i] ?? null);
   });
-  const dates = Array.from(new Set([...props.valDates, ...props.perfDates])).sort();
+  const dates = Array.from(new Set([...props.valDates, ...props.pctDates, ...props.perfDates])).sort();
   return {
     dates,
     val: dates.map(d => valMap.get(d) ?? null),
+    pct: dates.map(d => pctMap.get(d) ?? null),
     cum: dates.map(d => cumMap.get(d) ?? null),
     dd: dates.map(d => ddMap.get(d) ?? null)
   };
@@ -56,6 +70,8 @@ const merged = computed(() => {
 
 /** 估值行可能全是 NULL（源表有行无值）——有点才画，无点隐藏估值轴 */
 const hasVal = computed(() => props.valDates.length > 0 && props.valValues.some(v => v != null));
+/** 分位历史可能整段为 NULL（早期窗口未攒满）——有点才画 */
+const hasPct = computed(() => props.pctDates.length > 0 && props.pctValues.some(v => v != null));
 const hasPerf = computed(() => props.perfDates.length > 0);
 
 const { domRef, updateOptions } = useEcharts(() => ({
@@ -78,13 +94,15 @@ const { domRef, updateOptions } = useEcharts(() => ({
   yAxis: [
     { type: 'value', name: '', show: true as boolean, scale: true, splitNumber: 5 },
     { type: 'value', name: '累计收益率(%)', scale: true, splitNumber: 5 },
-    { type: 'value', name: '回撤(%)', max: 0, splitNumber: 4, offset: 56, splitLine: { show: false } }
+    { type: 'value', name: '回撤(%)', max: 0, splitNumber: 4, offset: 56, splitLine: { show: false } },
+    // 分位历史：0~100 固定域，右轴第三条（offset 112），仅网格线走主轴避免花
+    { type: 'value', name: '分位(%)', min: 0, max: 100, splitNumber: 4, offset: 112, splitLine: { show: false } }
   ],
   series: [] as never[]
 }));
 
 function refresh() {
-  const { dates, val, cum, dd } = merged.value;
+  const { dates, val, pct, cum, dd } = merged.value;
   const valName = props.metricLabel || '估值';
 
   updateOptions(opts => {
@@ -106,6 +124,20 @@ function refresh() {
         lineStyle: { width: 1.6 },
         itemStyle: { color: C_VAL },
         data: val
+      });
+    }
+    if (hasPct.value) {
+      const pctName = `分位(${props.pctWindow ?? '10y'})`;
+      legendData.push(pctName);
+      series.push({
+        name: pctName,
+        type: 'line',
+        yAxisIndex: 3,
+        showSymbol: false,
+        connectNulls: true,
+        lineStyle: { width: 1.4, type: 'dashed' },
+        itemStyle: { color: C_PCT },
+        data: pct
       });
     }
     if (hasPerf.value) {
@@ -138,7 +170,17 @@ function refresh() {
 }
 
 watch(
-  () => [props.metricLabel, props.valDates, props.valValues, props.perfDates, props.cumReturn, props.drawdown],
+  () => [
+    props.metricLabel,
+    props.valDates,
+    props.valValues,
+    props.pctDates,
+    props.pctValues,
+    props.pctWindow,
+    props.perfDates,
+    props.cumReturn,
+    props.drawdown
+  ],
   refresh,
   { deep: true, immediate: true }
 );

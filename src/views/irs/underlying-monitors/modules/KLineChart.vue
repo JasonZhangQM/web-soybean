@@ -18,7 +18,7 @@
  * 画进主图区域（第一版重叠的真正根因）；三栏 grid 不用 containLabel（已废弃
  * 且不生效），全部像素级排布。
  * A 股配色习惯：阳线红、阴线绿；成交量柱与 MACD 柱按同一规则染色。
- * 默认展示末尾约 120 根（10 年全铺 2400+ 根蜡烛会挤成一团），可滚轮 / 滑块缩放。
+ * 默认全区间显示（2026-12-01 用户调整：选了近十年就全显近十年），可滚轮 / 滑块缩放。
  */
 import { watch } from 'vue';
 import { useEcharts } from '@/hooks/common/echarts';
@@ -49,8 +49,6 @@ const MA_COLORS: Record<string, string> = {
   ma120: '#00bcd4',
   ma250: '#888780'
 };
-/** 默认可视窗口：末尾 120 根 */
-const DEFAULT_BARS = 120;
 
 // ---------------- 档位带：分段定义与 y 域统一 ----------------
 
@@ -322,10 +320,10 @@ function tooltipFormatter(params: unknown): string {
 
 function refresh() {
   const k = props.kline;
-  const n = k.dates.length;
   const band = buildBand();
-  // 默认窗口：末尾 DEFAULT_BARS 根（n 不足则全显）
-  const startPct = n > DEFAULT_BARS ? Math.max(0, 100 - (DEFAULT_BARS / n) * 100) : 0;
+  // 默认全区间显示（2026-12-01 用户调整）：选了近十年就全显近十年 K 线，
+  // 滚轮 / 滑块可缩放看局部
+  const startPct = 0;
 
   updateOptions(opts => {
     // 档位带随 props 变化整组重建（grid / 轴 / y 域 / 色带系列）。
@@ -363,8 +361,14 @@ function refresh() {
                 data: props.tiers.map((t, i) => ({
                   yAxis: t.price,
                   lineStyle: { type: 'dashed' as const, color: TIER_COLORS[i], width: 1, opacity: 0.65 },
+                  // 2026-12-01 用户调整：数字放左侧刻度区（与 y 轴刻度同一纵向位置），
+                  // 不再画在 K 线区域里（insideStartTop 会叠在蜡烛上）。
+                  // markLine label position 'start' = 线起点（网格左缘）外侧偏移 distance px，
+                  // 纵向居中于线，正好落在 y 轴刻度带内
                   label: {
-                    position: 'insideStartTop',
+                    position: 'start',
+                    distance: 8,
+                    align: 'right',
                     formatter: fmtPrice(t.price),
                     color: TIER_COLORS[i],
                     fontSize: 10
