@@ -6,10 +6,11 @@
  * 共享 dataZoom（滚轮缩放 + 底部滑块）。全部数值（含均线 / MACD）由后端
  * `GET /irs/um-market-stats` 的 kline 块算好再切片，前端零口径计算、只渲染。
  *
- * 2026-11-30 增右侧档位带（tiers prop 有值时渲染）：主图右侧等高的竖向色带，
- * 五档分段绿→琥珀→红（与 /risk 卡片 TierScaleBar 同配色同档位语义），每段标注
- * 档名与档位价；红色横线游标标记最新收盘所处位置，所在分段描边高亮——
- * 当前 K 线价格落在哪个档位一目了然。档位带 y 轴与主图 y 轴共用同一 min/max
+ * 2026-11-30 增右侧档位带（tiers prop 有值时渲染）：主图右侧等高的竖向色带。
+ * 2026-12-01 定稿样式：整条**渐变**（绿→琥珀→红随价格连续过渡，色标落在五个档位价上，
+ * 与 /risk 卡片 TierScaleBar 同配色同档位语义），收窄为 10px 无文字，档位价数字由
+ * 主图 markLine 虚线标在左刻度侧；红色横线游标标记最新收盘所处位置，所在档位区间
+ * 红描边高亮——当前 K 线价格落在哪个档位一目了然。档位带 y 轴与主图 y 轴共用同一 min/max
  * （按 K 线高低价 + 五档联合取域），保证价格位置严格对齐；代价是主图 y 轴
  * 不再随 dataZoom 缩放自适应（固定全区间范围），属对齐优先的取舍。
  * 五档缺失 / 非严格递增时不渲染色带，布局退回无色带状态。
@@ -188,14 +189,31 @@ function buildYAxes(band: BandInfo | null) {
   return axes;
 }
 
-/** 档位带 custom series：纯色分段块 + 最新收盘红色游标线（2026-11-30 用户调整：收窄、无文字；
- * 数字改由主图 markLine 虚线在左刻度侧标注；去 silent 以支持「悬停看最新 K 线」事件） */
+/** 档位带 custom series：整条渐变色带 + 最新收盘红色游标线（2026-12-01 用户调整：颜色渐变化；
+ * 收窄无文字、数字走主图 markLine 左刻度侧标注、去 silent 支持悬停事件，均同前几轮） */
 function buildBandSeries(band: BandInfo): Record<string, unknown> {
   type BandItem =
-    | { kind: 'seg'; y0: number; y1: number; name?: string; price?: number; color: string; active: boolean }
+    | { kind: 'band'; y0: number; y1: number; stops: { offset: number; color: string }[] }
+    | { kind: 'seg'; y0: number; y1: number }
     | { kind: 'cur'; y0: number; y1: number };
+  // 渐变色标：zrender 线性渐变 offset 0=形状顶部（yMax 高价）→ 1=底部（yMin 低价）。
+  // 五个档位价各落一个色标（绿→琥珀→红随价格连续过渡），顶部超出极高段用深红收头、
+  // 底部低于极低段保持极低档绿。整条色带只画一个 rect，渐变相对该 rect 包围盒（即全 y 域），
+  // 因此 offset 与价格严格线性对应。
+  const span = band.yMax - band.yMin;
+  const off = (p: number) => Math.min(1, Math.max(0, (band.yMax - p) / span));
+  const stops = [
+    { offset: 0, color: OVER_COLOR },
+    ...band.segs
+      .slice(0, 5)
+      .map(s => ({ offset: off(s.price ?? band.yMin), color: s.color }))
+      .reverse(),
+    { offset: 1, color: TIER_COLORS[0] }
+  ];
   const items: BandItem[] = [
-    ...band.segs.map(s => ({ kind: 'seg' as const, ...s })),
+    { kind: 'band', y0: band.yMin, y1: band.yMax, stops },
+    // 当前收盘所在档仍保留红描边高亮（描边范围 = 该档位区间）
+    ...band.segs.filter(s => s.active).map(s => ({ kind: 'seg' as const, y0: s.y0, y1: s.y1 })),
     ...(band.close != null ? [{ kind: 'cur' as const, y0: band.close, y1: band.close }] : [])
   ];
   const renderItem = (params: { dataIndex?: number }, api: { coord: (v: number[]) => number[] }) => {
@@ -217,13 +235,13 @@ function buildBandSeries(band: BandInfo): Record<string, unknown> {
       type: 'group',
       children: [
         {
-          // 分段色块；当前收盘所在段红描边高亮
           type: 'rect',
           shape: { x: xLeft, y: top, width, height: h },
-          style: {
-            fill: cat.color,
-            ...(cat.active ? { stroke: UP, lineWidth: 1.5 } : {})
-          }
+          style:
+            cat.kind === 'band'
+              ? { fill: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: cat.stops } }
+              : // 当前档描边：只描边不填充（渐变底色透出）
+                { fill: 'transparent', stroke: UP, lineWidth: 1.5 }
         }
       ]
     };

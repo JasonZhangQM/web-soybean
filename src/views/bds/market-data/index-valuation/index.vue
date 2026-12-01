@@ -158,7 +158,7 @@ const columns = [
   {
     title: '成分数',
     key: 'n_total',
-    width: 80,
+    width: 90,
     align: 'right' as const,
     // 覆盖率 = 实际进样本数 / 该快照应有成分数；< 98% 时后端把 PE/PB/股息率置空，
     // 此处同步标橙，否则只看到"成分数 99"却不明白旁边指标为什么是空的

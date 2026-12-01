@@ -918,6 +918,8 @@ export interface UmFinanceStatsQuery {
   years?: number;
   /** 口径（方案 v8）：annual=近N年年报（默认）/ latest=近12个标准报告期（含单季差分） */
   freq?: 'annual' | 'latest';
+  /** 剔除金融股口径（2026-12-01 增，agg_scope='exfin'，仅指数标的有第二套聚合行；个股忽略） */
+  exclude_fin?: boolean;
 }
 
 /** 财务分析聚合数据（GET /irs/um-finance-stats） */

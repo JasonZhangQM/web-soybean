@@ -210,6 +210,8 @@ declare namespace Api {
       data_type: number | null;
       /** 主体类型：stock=个股，index=指数成分股聚合 */
       sec_type?: string;
+      /** 汇总口径：all=全部成分；exfin=剔除金融；预留行业/主题组合扩展 */
+      agg_scope?: string;
       /** 快照成分股数量：聚合本行所用的时点成分快照的成分股总数（仅指数行填写） */
       snap_cons_cnt?: number;
       /** 聚合成分股数量：本行实际参与汇总的成分股数量（仅指数行填写） */
@@ -268,6 +270,8 @@ declare namespace Api {
       rpt_type?: number;
       /** 主体类型筛选：stock=个股，index=指数成分股聚合；不传=不过滤（仅三张财务报表支持） */
       sec_type?: 'stock' | 'index';
+      /** 汇总口径筛选：all=全部成分 / exfin=剔除金融；不传=不过滤（预留扩展值） */
+      agg_scope?: string;
       /** 报告期间起始日 */
       start_date?: string;
       /** 报告期间截止日 */
@@ -294,6 +298,8 @@ declare namespace Api {
       data_type: number | null;
       /** 主体类型：stock=个股，index=指数成分股聚合 */
       sec_type?: string;
+      /** 汇总口径：all=全部成分；exfin=剔除金融；预留行业/主题组合扩展 */
+      agg_scope?: string;
       /** 快照成分股数量：聚合本行所用的时点成分快照的成分股总数（仅指数行填写） */
       snap_cons_cnt?: number;
       /** 聚合成分股数量：本行实际参与汇总的成分股数量（仅指数行填写） */
@@ -352,6 +358,8 @@ declare namespace Api {
       rpt_type?: number;
       /** 主体类型筛选：stock=个股，index=指数成分股聚合；不传=不过滤（仅三张财务报表支持） */
       sec_type?: 'stock' | 'index';
+      /** 汇总口径筛选：all=全部成分 / exfin=剔除金融；不传=不过滤（预留扩展值） */
+      agg_scope?: string;
       /** 报告期间起始日 */
       start_date?: string;
       /** 报告期间截止日 */
@@ -378,6 +386,8 @@ declare namespace Api {
       data_type: number | null;
       /** 主体类型：stock=个股，index=指数成分股聚合 */
       sec_type?: string;
+      /** 汇总口径：all=全部成分；exfin=剔除金融；预留行业/主题组合扩展 */
+      agg_scope?: string;
       /** 快照成分股数量：聚合本行所用的时点成分快照的成分股总数（仅指数行填写） */
       snap_cons_cnt?: number;
       /** 聚合成分股数量：本行实际参与汇总的成分股数量（仅指数行填写） */
@@ -436,6 +446,8 @@ declare namespace Api {
       rpt_type?: number;
       /** 主体类型筛选：stock=个股，index=指数成分股聚合；不传=不过滤（仅三张财务报表支持） */
       sec_type?: 'stock' | 'index';
+      /** 汇总口径筛选：all=全部成分 / exfin=剔除金融；不传=不过滤（预留扩展值） */
+      agg_scope?: string;
       /** 报告期间起始日 */
       start_date?: string;
       /** 报告期间截止日 */
@@ -460,6 +472,8 @@ declare namespace Api {
       data_type: number;
       /** 主体类型：stock=个股，index=指数 */
       sec_type: 'stock' | 'index';
+      /** 汇总口径：all=全部成分；exfin=剔除金融；预留行业/主题组合扩展 */
+      agg_scope?: string;
       /** 净资产收益率ROE(摊薄) */
       roe: number | null;
       /** 净资产收益率ROE(加权) */
@@ -510,6 +524,8 @@ declare namespace Api {
       rpt_type?: number | null;
       /** 主体类型筛选：stock=个股，index=指数；不传=全部 */
       sec_type?: 'stock' | 'index';
+      /** 汇总口径筛选：all=全部成分 / exfin=剔除金融；不传=不过滤（预留扩展值） */
+      agg_scope?: string;
       /** 报告期间起始日 */
       start_date?: string | null;
       /** 报告期间截止日 */

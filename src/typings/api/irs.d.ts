@@ -966,10 +966,11 @@ declare namespace Api {
       roa: number | null;
       sale_gpm: number | null;
       sale_npm: number | null;
-      /** 成长性（%） */
+      /** 成长性（%）：扣非累计同比由后端 make_item 按去年同期现算（deriv 表无现成列，2026-12-01 增） */
       net_prof_pcom_yoy: number | null;
       ttl_inc_oper_yoy: number | null;
       ttl_asset_yoy: number | null;
+      net_prof_pcom_cut_yoy: number | null;
       /** 偿债（资产负债率 % / 流动·速动比率倍） */
       ast_liab_rate: number | null;
       curr_rate: number | null;
@@ -1017,6 +1018,8 @@ declare namespace Api {
       years: number;
       /** 口径：annual=近N年年报 / latest=近12个标准报告期（含单季差分） */
       freq: 'annual' | 'latest';
+      /** 汇总口径（2026-12-01 增）：all=全部成分 / exfin=剔除金融（仅指数标的有第二套行） */
+      agg_scope: 'all' | 'exfin';
       coverage: {
         deriv_rows: number;
         three_table_rows: number;

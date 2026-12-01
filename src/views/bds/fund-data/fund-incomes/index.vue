@@ -20,6 +20,7 @@ const searchParams = reactive<{
   symbol?: string | null;
   rpt_type?: number | null;
   date_range?: [string, string] | null;
+  agg_scope?: string | null;
 }>({});
 // 会话记忆：切回本页时恢复筛选条件与页码
 usePageState({ searchParams, pagination });
@@ -30,6 +31,12 @@ const rptTypeOptions = [
   { label: '中报', value: 6 },
   { label: '前三季报', value: 9 },
   { label: '年报', value: 12 }
+];
+
+// 汇总口径下拉选项（agg_scope 列，2026-12-01 增）
+const aggScopeOptions = [
+  { label: '全部成分', value: 'all' },
+  { label: '剔除金融', value: 'exfin' }
 ];
 
 // 代码远程搜索（NSelect remote，防抖 300ms）；数据更新统一走批量同步，本页无同步入口
@@ -44,6 +51,7 @@ async function fetchData() {
       symbol: searchParams.symbol || undefined,
       // rpt_type 为 null 时传 undefined，避免向后端发送 null
       rpt_type: searchParams.rpt_type ?? undefined,
+      agg_scope: searchParams.agg_scope || undefined,
       start_date: startDate || undefined,
       end_date: endDate || undefined,
       limit: pagination.pageSize,
@@ -70,6 +78,7 @@ function handleReset() {
   searchParams.symbol = null;
   searchParams.rpt_type = null;
   searchParams.date_range = null;
+  searchParams.agg_scope = null;
   clearSymbolOptions();
   pagination.page = 1;
   fetchData();
@@ -101,6 +110,13 @@ function fmtRptType(val: number | null) {
   if (val == null) return '-';
   const map: Record<number, string> = { 1: '一季度报', 6: '中报', 9: '前三季报', 12: '年报' };
   return map[val] || String(val);
+}
+
+// 汇总口径格式化：all=全部成分 / exfin=剔除金融（预留扩展值原样显示）
+function fmtAggScope(val: string | null | undefined) {
+  if (!val) return '-';
+  const map: Record<string, string> = { all: '全部成分', exfin: '剔除金融' };
+  return map[val] || val;
 }
 
 // 数值科目配置：key 与 title 对齐 ORM comment，一行一条；默认 fmtNum，EPS 列用 fmtEps
@@ -148,6 +164,13 @@ const columns = [
     fixed: 'left' as const,
     render: (row: Api.Bds.FundIncome) => (row.sec_type === 'index' ? '指数' : '个股')
   },
+  {
+    title: '口径',
+    key: 'agg_scope',
+    width: 76,
+    fixed: 'left' as const,
+    render: (row: Api.Bds.FundIncome) => fmtAggScope(row.agg_scope)
+  },
   { title: '报告日期', key: 'rpt_date', width: 100, fixed: 'left' as const },
   { title: '发布日期', key: 'pub_date', width: 100, fixed: 'left' as const },
   {
@@ -194,6 +217,16 @@ onMounted(() => fetchData());
             @update:value="handleSearch"
           />
         </NFormItem>
+        <NFormItem label="汇总口径">
+          <NSelect
+            v-model:value="searchParams.agg_scope"
+            :options="aggScopeOptions"
+            clearable
+            placeholder="全部"
+            style="width: 130px"
+            @update:value="handleSearch"
+          />
+        </NFormItem>
         <NFormItem label="报告期间">
           <NDatePicker
             v-model:formatted-value="searchParams.date_range"
@@ -217,7 +250,7 @@ onMounted(() => fetchData());
       <NDataTable
         :columns="columns"
         :data="tableData"
-        :scroll-x="2830"
+        :scroll-x="2906"
         :loading="loading"
         remote
         :pagination="pagination"

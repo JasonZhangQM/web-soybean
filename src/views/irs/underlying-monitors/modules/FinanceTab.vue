@@ -42,8 +42,20 @@ const FREQ_OPTIONS = [
 /** 默认报告期口径（2026-11-17 用户拍板），years 仅年报口径生效 */
 const freq = ref<'annual' | 'latest'>('latest');
 const years = ref(5);
-/** 东财式归母净利润卡的展示模式：报告期=累计柱+同比线 / 单季度=按年分组四色柱 */
+/** 汇总口径（2026-12-01 增）：false=全部成分（agg_scope=all）/ true=剔除金融股（exfin）。
+ * 仅指数标的有第二套聚合行（后端对个股忽略该参数）；影响快照卡与全部图表 */
+const excludeFin = ref(false);
+/** 东财式成长卡的展示模式：报告期=累计柱+同比线 / 单季度=按年分组四色柱 */
 const profitMode = ref<'report' | 'quarter'>('report');
+/** 东财式成长卡的指标（2026-12-01 并入原成长性图的营收与扣非）：三指标切换 */
+const profitMetric = ref<'profit' | 'revenue' | 'cut'>('profit');
+
+/** 指标切换选项：卡标题与单选项共用文案 */
+const PROFIT_METRICS = [
+  { value: 'profit', label: '归母净利润' },
+  { value: 'revenue', label: '营业总收入' },
+  { value: 'cut', label: '扣非归母' }
+] as const;
 
 const stats = ref<Api.Irs.UmFinanceStats | null>(null);
 const loading = ref(false);
@@ -58,7 +70,8 @@ async function load() {
   const { data, error } = await fetchUmFinanceStats({
     symbol: props.symbol,
     years: years.value,
-    freq: freq.value
+    freq: freq.value,
+    exclude_fin: excludeFin.value
   });
   if (cur !== seq) return;
   loading.value = false;
@@ -71,7 +84,7 @@ async function load() {
 }
 
 onMounted(load);
-watch(() => [props.symbol, years.value, freq.value], load);
+watch(() => [props.symbol, years.value, freq.value, excludeFin.value], load);
 // 年报口径无单季数据，切回时重置东财卡的展示模式
 watch(freq, f => {
   if (f === 'annual') profitMode.value = 'report';
@@ -130,12 +143,6 @@ const profitSeries = computed(() => [
   { name: '净利率', color: C6, type: 'line' as const, data: seriesData('sale_npm') }
 ]);
 
-const growthSeries = computed(() => [
-  { name: '归母净利润 YoY', color: C1, type: 'bar' as const, data: seriesData('net_prof_pcom_yoy') },
-  { name: '营业总收入 YoY', color: C2, type: 'bar' as const, data: seriesData('ttl_inc_oper_yoy') },
-  { name: '总资产 YoY', color: C4, type: 'line' as const, data: seriesData('ttl_asset_yoy') }
-]);
-
 const profitCompareSeries = computed(() => [
   { name: '归母净利润(亿)', color: C1, type: 'bar' as const, data: seriesDataYi('net_prof') },
   { name: '扣非归母(亿)', color: C3, type: 'bar' as const, data: seriesDataYi('net_prof_cut') },
@@ -155,12 +162,36 @@ const PROFIT_TAGS = ['Q1', 'Q2', 'Q3', 'FY'];
 /** 当期模式的柱系列名（柱与同比线一一对应，颜色相同） */
 const profitPeriodNames = computed(() => (profitMode.value === 'quarter' ? PROFIT_Q_NAMES : PROFIT_RPT_NAMES));
 
-/** 当期模式的取数字段：柱=单季值/累计值，同比线=单季同比/累计同比 */
+/** 当期模式的取数字段（2026-12-01 扩三指标）：柱=单季值/累计值，同比线=单季同比/累计同比。
+ * 营收/扣非的累计同比：营收用 deriv 库列 ttl_inc_oper_yoy；扣非无库列，由后端 make_item
+ * 按去年同期现算（net_prof_pcom_cut_yoy）。单季同比三者后端均已算好。 */
+const PROFIT_VALUE_KEYS = {
+  profit: { report: 'net_prof', quarter: 'sq_net_prof' },
+  revenue: { report: 'revenue', quarter: 'sq_revenue' },
+  cut: { report: 'net_prof_cut', quarter: 'sq_net_prof_cut' }
+} as const;
+const PROFIT_YOY_KEYS = {
+  profit: { report: 'net_prof_pcom_yoy', quarter: 'sq_net_prof_yoy' },
+  revenue: { report: 'ttl_inc_oper_yoy', quarter: 'sq_revenue_yoy' },
+  cut: { report: 'net_prof_pcom_cut_yoy', quarter: 'sq_net_prof_cut_yoy' }
+} as const;
+
 function profitKeys() {
-  return profitMode.value === 'quarter'
-    ? { valueKey: 'sq_net_prof' as const, yoyKey: 'sq_net_prof_yoy' as const }
-    : { valueKey: 'net_prof' as const, yoyKey: 'net_prof_pcom_yoy' as const };
+  const m = profitMetric.value;
+  const mode = profitMode.value;
+  return { valueKey: PROFIT_VALUE_KEYS[m][mode], yoyKey: PROFIT_YOY_KEYS[m][mode] };
 }
+
+/** 卡标题随指标切换 */
+const profitCardTitle = computed(() => PROFIT_METRICS.find(m => m.value === profitMetric.value)?.label ?? '归母净利润');
+
+/** 卡副标题提示：指标 × 模式 六种组合 */
+const profitCardTip = computed(() => {
+  const name = PROFIT_METRICS.find(m => m.value === profitMetric.value)?.label ?? '';
+  return profitMode.value === 'quarter'
+    ? `柱=单季${name}（亿元）=本期累计−上季累计（Q1 即一季报累计），线=各季度单季同比（%，颜色与柱对应）`
+    : `柱=各报告期累计${name}（亿元），线=各报告期累计同比（%，颜色与柱对应）`;
+});
 
 /** 按年分组：一年的四根柱并列（q_tag + 年份定位序列行） */
 const profitTrendDates = computed(() => {
@@ -258,6 +289,7 @@ const snapshotRatios = computed(() => {
     { label: '净利率', value: l.sale_npm, unit: '%' },
     { label: '归母 YoY', value: l.net_prof_pcom_yoy, unit: '%' },
     { label: '营收 YoY', value: l.ttl_inc_oper_yoy, unit: '%' },
+    { label: '总资产 YoY', value: l.ttl_asset_yoy, unit: '%' },
     { label: '净现比', value: l.net_cash_ratio, unit: '倍' },
     { label: '扣非占比', value: l.cut_ratio, unit: '%' },
     { label: '资产负债率', value: l.ast_liab_rate, unit: '%' },
@@ -270,11 +302,16 @@ const snapshotRatios = computed(() => {
 
 <template>
   <div class="flex flex-col gap-16px pb-16px">
-    <!-- 控件：口径 / 区间 / 主体类型 / 覆盖率 -->
+    <!-- 控件：口径 / 区间 / 汇总口径（剔除金融）/ 主体类型 / 覆盖率 -->
     <div class="flex flex-wrap items-center gap-12px">
       <NSelect v-model:value="freq" :options="FREQ_OPTIONS" class="w-130px" />
       <NSelect v-if="freq === 'annual'" v-model:value="years" :options="YEARS_OPTIONS" class="w-130px" />
       <span v-else class="text-12px op-60">近 10 年报告期 · 含单季度</span>
+      <!-- 汇总口径切换（2026-12-01）：仅指数标的有剔除金融的第二套聚合行 -->
+      <NRadioGroup v-if="isIndex" v-model:value="excludeFin" size="small">
+        <NRadioButton :value="false">含金融</NRadioButton>
+        <NRadioButton :value="true">剔除金融</NRadioButton>
+      </NRadioGroup>
       <NTag size="small" :bordered="false" :type="isIndex ? 'info' : 'default'">
         {{ isIndex ? '指数成分聚合（整体法）' : '个股财报（gm 口径）' }}
       </NTag>
@@ -282,7 +319,8 @@ const snapshotRatios = computed(() => {
         <template #trigger>
           <NTag size="small" :bordered="false" :type="coverageTag.type">{{ coverageTag.text }}</NTag>
         </template>
-        聚合 {{ stats?.coverage.agg_cons_cnt ?? '—' }} / 快照 {{ stats?.coverage.snap_cons_cnt ?? '—' }} 只成分股
+        {{ excludeFin ? '剔除金融后聚合' : '聚合' }}
+        {{ stats?.coverage.agg_cons_cnt ?? '—' }} / 快照 {{ stats?.coverage.snap_cons_cnt ?? '—' }} 只成分股
       </NTooltip>
       <span v-if="stats?.coverage.data_start" class="text-12px op-60">
         序列 {{ freq === 'annual' ? '年报' : '报告期' }} {{ stats.coverage.data_start }} ~
@@ -310,7 +348,9 @@ const snapshotRatios = computed(() => {
           <section v-if="stats.latest" class="mb-16px">
             <div class="rounded-8px p-12px" style="border: 1px solid rgba(128, 128, 128, 0.25)">
               <div class="mb-8px flex items-center justify-between">
-                <span class="text-14px font-500">最新报告期快照 · {{ stats.latest.rpt_date }}</span>
+                <span class="text-14px font-500">
+                  最新报告期快照 · {{ stats.latest.rpt_date }}{{ excludeFin ? '（剔除金融）' : '' }}
+                </span>
                 <span class="text-12px op-60">
                   披露日 {{ stats.latest.pub_date ?? '—' }} · TTM=最新累计−去年同期+上年年报
                 </span>
@@ -329,24 +369,30 @@ const snapshotRatios = computed(() => {
             </div>
           </section>
 
-          <!-- 东财式归母净利润：柱按年并列 Q1-Q4(FY) 四色；四条同比线与柱一一对应同色；tooltip 柱值后直接跟该柱同比 -->
+          <!--
+ 东财式成长卡（2026-12-01 并入原成长性图的营收/扣非）：柱按年并列 Q1-Q4(FY) 四色；
+               四条同比线与柱一一对应同色；tooltip 柱值后直接跟该柱同比 
+-->
           <FinanceChartCard
-            title="归母净利润"
-            :tip="
-              profitMode === 'quarter'
-                ? '柱=单季净利润（亿元）=本期累计−上季累计（Q1 即一季报累计），线=各季度单季同比（%，颜色与柱对应）'
-                : '柱=各报告期累计归母净利润（亿元），线=各报告期累计同比（%，颜色与柱对应）'
-            "
+            :title="profitCardTitle"
+            :tip="profitCardTip"
             :dates="profitTrendDates"
             :series="profitTrendSeries"
             :y-axes="['亿元', '%']"
             :tip-line-formatter="profitTipLine"
           >
             <template #actions>
-              <NRadioGroup v-if="freq === 'latest'" v-model:value="profitMode" size="small">
-                <NRadioButton value="quarter">单季度</NRadioButton>
-                <NRadioButton value="report">报告期</NRadioButton>
-              </NRadioGroup>
+              <div class="flex items-center gap-8px">
+                <NRadioGroup v-model:value="profitMetric" size="small">
+                  <NRadioButton v-for="m in PROFIT_METRICS" :key="m.value" :value="m.value">
+                    {{ m.label }}
+                  </NRadioButton>
+                </NRadioGroup>
+                <NRadioGroup v-if="freq === 'latest'" v-model:value="profitMode" size="small">
+                  <NRadioButton value="quarter">单季度</NRadioButton>
+                  <NRadioButton value="report">报告期</NRadioButton>
+                </NRadioGroup>
+              </div>
             </template>
           </FinanceChartCard>
 
@@ -356,15 +402,6 @@ const snapshotRatios = computed(() => {
             tip="ROE / ROIC / ROA / 毛利率 / 净利率（%）"
             :dates="xLabels"
             :series="profitSeries"
-            :y-axes="['%']"
-          />
-
-          <!-- 成长性 -->
-          <FinanceChartCard
-            title="成长性"
-            tip="归母净利润 / 营业总收入 / 总资产 同比（%）"
-            :dates="xLabels"
-            :series="growthSeries"
             :y-axes="['%']"
           />
 
