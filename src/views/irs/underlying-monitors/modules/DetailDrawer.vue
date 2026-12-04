@@ -103,15 +103,23 @@ const headerTags = computed(() => {
   return tags;
 });
 
+/**
+ * 请求序号：连续快速切换标的时只认最后一次响应，
+ * 否则先发的慢请求后到，会把上一个标的的 detail 盖到新标的上。
+ */
+let loadSeq = 0;
+
 /** withSpin=false 用于「只更新数据」的静默重拉（如行情同步后），不闪整页遮罩 */
 async function load(withSpin = true) {
   if (!props.row) return;
+  const seq = ++loadSeq;
   if (withSpin) loading.value = true;
   try {
     const { data, error } = await fetchUnderlyingMonitorDetail(props.row.id);
+    if (seq !== loadSeq) return; // 已被更新的请求取代，丢弃旧响应
     if (!error && data) detail.value = data;
   } finally {
-    if (withSpin) loading.value = false;
+    if (seq === loadSeq && withSpin) loading.value = false;
   }
 }
 
@@ -149,6 +157,10 @@ watch(
       // 换标的时回到概览，避免停在上一个标的的档位 Tab 上误改
       tab.value = 'overview';
       dirty = false;
+      // 换标的必须先清空 detail：各 Tab 的懒加载数据都在自己的 onMounted 里拉，
+      // 组件不销毁就不会重拉。清空 detail 会让 NTabs（v-else）整体卸载再挂载，
+      // 各 Tab 才会带着新标的重新 onMounted；否则概览的「对应交易代码」会一直停在上一个标的。
+      if (detail.value && props.row && detail.value.um.id !== props.row.id) detail.value = null;
       load();
     } else {
       // 抽屉关闭：有写操作才刷列表（1 次列表查询可接受）

@@ -1032,6 +1032,8 @@ declare namespace Api {
         snap_cons_cnt?: number;
         agg_cons_cnt?: number;
         coverage_pct?: number;
+        /** 全口径快照总数（2026-12-02 增，仅指数）：剔除金融时作对照展示，不参与覆盖率判定 */
+        all_snap_cons_cnt?: number | null;
       };
       /** 财务序列（freq=annual 年报 / latest 近 10 年报告期含单季差分，2026-11-26 由 12 期扩为 10 年） */
       series: UmFinancePeriod[];

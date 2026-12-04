@@ -182,8 +182,8 @@ function profitKeys() {
   return { valueKey: PROFIT_VALUE_KEYS[m][mode], yoyKey: PROFIT_YOY_KEYS[m][mode] };
 }
 
-/** 卡标题随指标切换 */
-const profitCardTitle = computed(() => PROFIT_METRICS.find(m => m.value === profitMetric.value)?.label ?? '归母净利润');
+/** 卡标题固定（2026-12-02 用户指定）：指标切换只换数据，标题不再跟随 */
+const profitCardTitle = '成长性分析';
 
 /** 卡副标题提示：指标 × 模式 六种组合 */
 const profitCardTip = computed(() => {
@@ -319,8 +319,15 @@ const snapshotRatios = computed(() => {
         <template #trigger>
           <NTag size="small" :bordered="false" :type="coverageTag.type">{{ coverageTag.text }}</NTag>
         </template>
+        <!--
+ 覆盖率分子分母同口径（后端保证）：exfin 时快照数=剔除金融后成分数，
+             「剔除自 N 只」仅作对照，不参与覆盖不足判定 
+-->
         {{ excludeFin ? '剔除金融后聚合' : '聚合' }}
         {{ stats?.coverage.agg_cons_cnt ?? '—' }} / 快照 {{ stats?.coverage.snap_cons_cnt ?? '—' }} 只成分股
+        <template v-if="excludeFin && stats?.coverage.all_snap_cons_cnt">
+          （全口径 {{ stats.coverage.all_snap_cons_cnt }}）
+        </template>
       </NTooltip>
       <span v-if="stats?.coverage.data_start" class="text-12px op-60">
         序列 {{ freq === 'annual' ? '年报' : '报告期' }} {{ stats.coverage.data_start }} ~

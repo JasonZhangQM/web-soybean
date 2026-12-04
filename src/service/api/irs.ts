@@ -65,6 +65,8 @@ interface UnderlyingMonitorUpdateParams {
   theme?: string | null;
   /** 档位版本生效日（空 = 今天）：选新日期=新建一版，选历史日期=改那一版 */
   effective_date?: string | null;
+  /** 档位调整理由：带 pp_* 且五档有变动时后端强制必填（≥4 字） */
+  note?: string | null;
   /** 上年末（可选，不传表示不修改） */
   py_close?: number | null;
   /** 年高（可选，不传表示不修改） */

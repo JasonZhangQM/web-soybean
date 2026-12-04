@@ -140,6 +140,16 @@ function doSave(force = false) {
     window.$message?.warning('五档都要填（中可自动取低高平均）');
     return;
   }
+  // 档位是风险预算的锚：改了不写理由，日后无法区分「研究结论变了」与「手滑」
+  const noteClean = form.note.trim();
+  if (!noteClean) {
+    window.$message?.warning('填写调整理由：这是日后判断「为什么改」的唯一线索');
+    return;
+  }
+  if (noteClean.length < 4) {
+    window.$message?.warning('调整理由至少 4 字，如「三季报后下调中枢」');
+    return;
+  }
   const run = async () => {
     saving.value = true;
     try {
@@ -151,7 +161,7 @@ function doSave(force = false) {
         pp_m: form.pp_m!,
         pp_h: form.pp_h!,
         pp_eh: form.pp_eh!,
-        note: form.note || null
+        note: noteClean
       });
       if (!error) {
         const map: Record<string, string> = {
@@ -324,11 +334,12 @@ const columns = [
       ])
   },
   {
-    title: '备注',
+    title: '调整理由',
     key: 'note',
     width: 200,
     ellipsis: { tooltip: true },
-    render: (r: Api.Irs.UnderlyingVersion) => r.note || '-'
+    // 空值不显示 '-'：存量历史行（校验上线前录的）要一眼可见，不靠记忆
+    render: (r: Api.Irs.UnderlyingVersion) => r.note || h('span', { class: 'text-orange-500' }, '未记录')
   },
   {
     title: '操作',
@@ -429,8 +440,13 @@ const columns = [
           <NFormItem label="极高">
             <NInputNumber v-model:value="form.pp_eh" :precision="4" :step="0.0001" class="w-full" />
           </NFormItem>
-          <NFormItem label="备注">
-            <NInput v-model:value="form.note" placeholder="为什么调：如 三季报后下调中枢" />
+          <NFormItem label="调整理由（必填）">
+            <NInput
+              v-model:value="form.note"
+              placeholder="写依据即可，如 中证500深度研究_2026-11-28 / 分位跌破P25 / 手滑修正"
+              :maxlength="64"
+              show-count
+            />
           </NFormItem>
         </NForm>
         <div class="mt-8px text-12px" :class="hitVersion ? 'text-orange-500' : 'text-gray-400'">{{ dateHint }}</div>
