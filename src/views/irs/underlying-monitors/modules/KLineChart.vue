@@ -15,6 +15,11 @@
  * 不再随 dataZoom 缩放自适应（固定全区间范围），属对齐优先的取舍。
  * 五档缺失 / 非严格递增时不渲染色带，布局退回无色带状态。
  *
+ * 2026-12-07 档位折算：个股 K 线是后复权价（历次分红送股累计放大），而档位 pp_* 与主表
+ * 现价都是不复权口径，直接叠加会整体错位。后端 `kline.tier_factor`（= 后复权价 ÷ 不复权价）
+ * 给到本组件，档位价先乘系数再画（色带、虚线、轴侧数字全部用折算后价位）；
+ * 系数为 null 时不画档位带，绝不拿错位的档位凑数。指数不复权，系数恒 1。
+ *
  * ⚠️ 轴必须显式 gridIndex——ECharts 默认全部挂在 grid[0]，漏写会让所有系列
  * 画进主图区域（第一版重叠的真正根因）；三栏 grid 不用 containLabel（已废弃
  * 且不生效），全部像素级排布。
@@ -31,6 +36,13 @@ interface Props {
   kline: Api.Irs.UmMarketKline;
   /** 五档（档名 + 档位价，严格递增）；null / 缺档 = 不渲染右侧档位带 */
   tiers?: { name: string; price: number }[] | null;
+  /**
+   * 档位折算系数（2026-12-07）：个股 K 线是**后复权**价（历次分红送股累计放大），
+   * 档位价是**不复权（=前复权现值）**口径，必须 ×系数才能对齐价格轴。
+   * 由后端 `kline.tier_factor` 给（同一口径只算一次）；null = 复权锚点缺失、不画档位带。
+   * 指数不复权，后端给 1，等于不折算。
+   */
+  tierFactor?: number | null;
 }
 
 const props = defineProps<Props>();
@@ -87,12 +99,26 @@ function fmtPrice(v: number): string {
   );
 }
 
+/**
+ * 档位价折算到 K 线的价格轴（2026-12-07）。
+ * 个股 K 线是后复权价，档位是不复权现价口径，后端给同一口径的 tier_factor，这里只做乘法：
+ *  - `undefined`（旧后端未给字段）按 1 处理，行为与改造前一致；
+ *  - `null` = 复权锚点缺失、无法折算 ⇒ 返回 null，整条档位带与虚线都不画，免得画错位。
+ */
+function tierLevels(): { name: string; price: number }[] | null {
+  const t = props.tiers;
+  if (!t || t.length !== 5) return null;
+  const f = props.tierFactor === null ? Number.NaN : Number(props.tierFactor ?? 1);
+  if (!Number.isFinite(f) || f <= 0) return null;
+  return t.map(x => ({ name: x.name, price: Number(x.price) * f }));
+}
+
 /** 五档校验 + 与 K 线高低价联合取域 + 分段（档位语义与 zoneIdx 一致：≤上界即入档） */
 function buildBand(): BandInfo | null {
   const k = props.kline;
-  const t = props.tiers;
-  if (!t || t.length !== 5) return null;
-  const p = t.map(x => Number(x.price));
+  const t = tierLevels();
+  if (!t) return null;
+  const p = t.map(x => x.price);
   if (!p.every(Number.isFinite) || !p.every((v, i) => i === 0 || p[i - 1] < v)) return null;
   const lows = k.low.filter((v): v is number => v != null);
   const highs = k.high.filter((v): v is number => v != null);
@@ -339,6 +365,8 @@ function tooltipFormatter(params: unknown): string {
 function refresh() {
   const k = props.kline;
   const band = buildBand();
+  /** 折算后的五档（个股后复权轴），档位价数字与虚线位置都以此为准 */
+  const levels = tierLevels();
   // 默认全区间显示（2026-12-01 用户调整）：选了近十年就全显近十年 K 线，
   // 滚轮 / 滑块可缩放看局部
   const startPct = 0;
@@ -369,14 +397,15 @@ function refresh() {
         yAxisIndex: 0,
         data: k.dates.map((_, i) => [k.open[i], k.close[i], k.low[i], k.high[i]]),
         itemStyle: { color: 'transparent', color0: DOWN, borderColor: UP, borderColor0: DOWN },
-        // 五档虚线横贯主图（虚线网格感），档位价数字标在左刻度侧、按档位色区分
-        ...(props.tiers?.length === 5
+        // 五档虚线横贯主图（虚线网格感），档位价数字标在左刻度侧、按档位色区分。
+        // 2026-12-07：一律用折算后的档位价（个股后复权轴），数字与 y 轴同单位
+        ...(levels
           ? {
               markLine: {
                 symbol: 'none',
                 silent: true,
                 animation: false,
-                data: props.tiers.map((t, i) => ({
+                data: levels.map((t, i) => ({
                   yAxis: t.price,
                   lineStyle: { type: 'dashed' as const, color: TIER_COLORS[i], width: 1, opacity: 0.65 },
                   // 2026-12-01 用户调整：数字放左侧刻度区（与 y 轴刻度同一纵向位置），
@@ -480,7 +509,7 @@ function bindBandHover() {
 // chart 实例由 hook 在尺寸就绪后创建；dark/light 主题切换会销毁重建，重建后重绑
 watch(chart, () => bindBandHover());
 
-watch(() => [props.kline, props.tiers], refresh, { deep: true, immediate: true });
+watch(() => [props.kline, props.tiers, props.tierFactor], refresh, { deep: true, immediate: true });
 </script>
 
 <template>

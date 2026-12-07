@@ -903,6 +903,11 @@ declare namespace Api {
       };
       /** MACD(12,26,9)：DIF=EMA12−EMA26、DEA=EMA9(DIF)、BAR=2×(DIF−DEA)，A 股标准参数 */
       macd: { dif: (number | null)[]; dea: (number | null)[]; bar: (number | null)[] };
+      /**
+       * 档位折算系数（2026-12-07）：个股 K 线为后复权价，档位 pp_* 是不复权（=前复权现值）口径，
+       * 档位价 × 该系数才对得上 K 线价格轴；指数不复权恒 1。null = 复权锚点缺失、无法折算（不画档位带）
+       */
+      tier_factor: number | null;
     }
 
     /** 无估值/行情标的的降级展示（主表行情字段） */

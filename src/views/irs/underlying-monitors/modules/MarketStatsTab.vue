@@ -136,6 +136,14 @@ const summary = computed(() => stats.value?.performance?.summary ?? null);
 const freshness = computed(() => stats.value?.freshness ?? null);
 
 /**
+ * 档位折算系数（2026-12-07）：个股 K 线后复权、档位不复权，系数由后端算好
+ * （`kline.tier_factor`）。null = 复权锚点缺失、无法折算（档位带不画）；1 = 指数不复权。
+ */
+const tierFactor = computed(() => stats.value?.kline?.tier_factor ?? null);
+/** 系数文案：模板里不写非空断言，空值给空串 */
+const tierFactorText = computed(() => (tierFactor.value == null ? '' : tierFactor.value.toFixed(2)));
+
+/**
  * 交易日口径（复用风险引擎 _stale_days，按 bds_trade_date 计数）：
  * 0=当日、1=T−1（收盘后同步，正常状态）、≥2 才是真滞后。
  * 数据齐全时也只报数据末日，不报最新交易日（那是日历，不是数据）。
@@ -325,7 +333,18 @@ const subjectLabel = computed(() => {
               </span>
             </div>
           </SectionBar>
-          <KLineChart :kline="stats.kline" :tiers="tiers" />
+          <KLineChart :kline="stats.kline" :tiers="tiers" :tier-factor="tierFactor" />
+          <!--
+            档位折算说明（2026-12-07）：个股 K 线是后复权，档位价是不复权现价口径，
+            后端给 kline.tier_factor 把档位乘过去，图上档位数字即折算后的后复权价位。
+          -->
+          <div v-if="tiers && tierFactor == null" class="mt-8px text-12px text-orange-500">
+            后复权系数缺失（复权锚点或主表上年末收盘未落库），档位带暂不叠加。
+          </div>
+          <div v-else-if="tiers && tierFactor !== 1" class="mt-8px text-12px op-60">
+            个股 K 线为后复权价，档位带与虚线已按复权系数 ×{{ tierFactorText }}
+            折算到后复权轴（原始档位价见「档位」Tab）。
+          </div>
           <!--
  <div v-if="tiers" class="mt-8px text-12px op-60">
             右侧档位带按主表五档价分段（绿=极低 → 红=极高），红色游标为最新收盘所处位置；档位带与 K 线共用同一价格轴。
