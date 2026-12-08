@@ -370,7 +370,7 @@ async function loadLogicStates() {
   if (data) logicStates.value = data;
 }
 
-/** 剧本盈亏归因：只统计本标的（传 underlying_symbol），plan_id → 剧本名靠 /irs/plans 映射 */
+/** 剧本盈亏归因：plan_id → 档位动作标签靠 /irs/plans 映射（未归因残差后端按本标的收窄） */
 async function loadAttribution() {
   attributionLoading.value = true;
   try {
@@ -390,13 +390,16 @@ const planMap = computed(() => {
 
 type AttributionRow = Api.Bills.AttributionPlan & { plan_label: string };
 
-/** 归因行：把裸 plan_id 补成「标的 合约」可读名 */
+/** 归因行：把裸 plan_id 补成「档位·动作」可读名；后端按 plan_id 全局聚合，
+ *  这里只保留本标的的动作行（2026-12-08 起 bills 侧不再按 irs_um_plan 过滤） */
 const attributionRows = computed<AttributionRow[]>(() => {
   if (!attribution.value) return [];
-  return attribution.value.items.map(it => {
-    const p = planMap.value.get(it.plan_id);
-    return { plan_label: p ? `${p.underlying_symbol} ${p.trade_symbol}` : `#${it.plan_id}`, ...it };
-  });
+  return attribution.value.items
+    .filter(it => planMap.value.has(it.plan_id))
+    .map(it => {
+      const p = planMap.value.get(it.plan_id);
+      return { plan_label: p ? `${p.tier_label}·${p.action_label}` : `#${it.plan_id}`, ...it };
+    });
 });
 
 /** 正负号格式化盈亏；null 显示 — */
@@ -408,7 +411,7 @@ function fmtPl(v: number | null | undefined) {
 
 const attributionColumns = [
   {
-    title: '剧本（标的 合约）',
+    title: '档位动作',
     key: 'plan_label',
     width: 220,
     ellipsis: { tooltip: true }

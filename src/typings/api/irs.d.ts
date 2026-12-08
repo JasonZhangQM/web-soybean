@@ -195,36 +195,23 @@ declare namespace Api {
       update_time: string;
     }
 
-    /** 剧本（对应 UnderlyingPlanOut，用真实合约代码 + 点位；长期有效、可反复执行） */
+    /** 档位动作（对应 UnderlyingPlanOut；2026-12-08 改造：剧本 → (标的,档位,动作) 三元组） */
     interface UnderlyingPlan {
       id: number;
       /** 归属标的（irs_underlying_monitor.symbol） */
       underlying_symbol: string;
-      /** 实际下单合约代码 */
-      trade_symbol: string;
-      /** 序号（同标的同 seq 覆盖） */
-      seq: number;
-      /** 买 / 卖 */
-      b_s: string;
-      /** 开 / 平 */
-      o_c: string | null;
-      /** 触发方向：lte / gte 等 */
-      trigger_op: string;
-      /** 显式触发价（为空时回落到 trigger_ref 的档位值） */
-      trigger_price: number | null;
-      /** 引用档位字段：pp_el / pp_l / pp_m / pp_h / pp_eh */
-      trigger_ref: string | null;
-      trigger_price2: number | null;
-      /** 每次执行手数（空=到价再定量） */
-      qty: number | null;
-      reason: string | null;
+      /** 档位：pp_el / pp_l / pp_m / pp_h / pp_eh */
+      tier: string;
+      /** 动作枚举（9 个，后端白名单校验） */
+      action_type: string;
+      /** 软停用（保留归因：停用不删行） */
       is_cancelled: boolean;
-      /** 派生：生效 / 暂停 */
-      status: string;
-      /** 派生：有效触发价 = trigger_price ?? 当前档位值 */
-      effective_trigger: number | null;
-      /** 派生：引用档位当前值 */
-      trigger_ref_value: number | null;
+      /** 派生：档位中文标签（极低档…） */
+      tier_label: string;
+      /** 派生：动作中文标签（卖出认沽…） */
+      action_label: string;
+      /** 派生：当前生效档位价（档位改版后自动跟随） */
+      tier_price: number | null;
       create_time: string;
       update_time: string;
     }
@@ -661,15 +648,13 @@ declare namespace Api {
       pct: number;
       zone_now: string | null;
       zone_at: string | null;
-      /** 全部未取消剧本在假设价下的命中判定 */
-      plans_at: {
-        seq: number;
-        trade_symbol: string | null;
-        b_s: string | null;
-        o_c: string | null;
-        reason: string | null;
-        effective_trigger: number | null;
-        hit_at: boolean;
+      /** 假设价落进的档位（tier 键；无法落档为 null） */
+      tier_at: string | null;
+      /** 该档全部未停用档位动作（2026-12-08 改造：原 plans_at 命中判定已删） */
+      tier_actions_at: {
+        tier: string;
+        action_type: string;
+        action_label: string;
       }[];
       pf_now: number;
       pf_at_level: number;

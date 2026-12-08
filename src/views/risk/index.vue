@@ -37,7 +37,13 @@
  */
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { NAlert, NButton, NDrawer, NDrawerContent, NEmpty, NSlider, NTag, NTooltip } from 'naive-ui';
-import { fetchRiskBoard, fetchUnderlyingMonitors, simulateIrs, simulateLevels } from '@/service/api';
+import {
+  fetchPendingLinkBills,
+  fetchRiskBoard,
+  fetchUnderlyingMonitors,
+  simulateIrs,
+  simulateLevels
+} from '@/service/api';
 import { executeMarketChain } from '@/utils/market-chain';
 import { createTablePagination } from '@/hooks/common/table';
 import { usePageState } from '@/hooks/common/page-state';
@@ -320,6 +326,32 @@ const boardError = ref('');
 const levels = ref<Api.Irs.SimulateLevelsResult | null>(null);
 const levelsError = ref('');
 
+// ---------------- 待关联成交（T+3 纪律闸，2026-12-08） ----------------
+/**
+ * 口径：2026-12-08 起「无关联 = 不属于档位规则动作 = 随性交易，需避免」。
+ * 这个数字放在右栏最顶部，因为它回答的是「昨天有没有乱做」，不是推演结果。
+ *
+ * 只统计 LINK_BASE_DATE 之后的成交：用户已明确**历史交易不补关联**，全量口径会恒返
+ * 490 笔早已放弃的欠账，天天挂个红数字只会让人麻木。历史欠账单独报一个数，不告警。
+ */
+const LINK_BASE_DATE = '2026-12-08';
+const pendingLink = ref<{ total: number; history_total: number; cutoff: string | null }>({
+  total: 0,
+  history_total: 0,
+  cutoff: null
+});
+
+async function loadPendingLink() {
+  // limit=1：卡片只报数不列明细，明细在账单页用「档位动作 = 未关联」筛
+  const { data, error } = await fetchPendingLinkBills({ days: 3, since: LINK_BASE_DATE, limit: 1 });
+  if (error || !data) return;
+  pendingLink.value = {
+    total: data.total,
+    history_total: data.history_total,
+    cutoff: data.cutoff
+  };
+}
+
 /**
  * 顶栏固定槽位「行情新鲜度」（2026-11-15）：只读 GET /irs/risk-board 的
  * stale_days / data_as_of（期权行情快照日），看板未就绪也占住位置显示「—」。
@@ -440,6 +472,7 @@ onMounted(() => {
   void load();
   void loadBoard();
   void loadLevels();
+  void loadPendingLink();
   // 首次立即算一次 0% 基准（与风险看板、档位压力表对照）
   void runSim();
 });
@@ -692,6 +725,30 @@ const sortedItems = computed(() => {
       <!-- 右栏：② 档位压力表 → ① 账户总表 → ③ 逐仓总表 → ④ 推演区（⓪ 组合快照 2026-11-15 整节删除） -->
       <div class="min-w-0 flex-1 overflow-y-auto">
         <!--
+          待关联成交（T+3 纪律闸，2026-12-08）：无关联 = 不属于档位规则动作 = 随性交易。
+          放右栏最顶部而不是塞进推演区——它回答的是「前几天有没有乱做」，与压力推演无关。
+          数字为 0 也要占位：这一节存在本身就是提醒，不能因为没超标就藏起来。
+        -->
+        <SectionBar title="待关联成交(T+3)">
+          <NTag size="tiny" :bordered="false" :type="pendingLink.total ? 'warning' : 'success'">
+            {{ pendingLink.total ? `${pendingLink.total} 笔待补挂` : '全部已关联' }}
+          </NTag>
+          <span class="text-12px text-gray-400">
+            截止 {{ pendingLink.cutoff ?? '—' }} · 无关联 = 随性交易
+            <template v-if="pendingLink.history_total">
+              · 历史欠账 {{ pendingLink.history_total }} 笔（2026-12-08 前，不补）
+            </template>
+          </span>
+        </SectionBar>
+        <div class="mb-16px text-12px" :class="pendingLink.total ? 'text-orange-600' : 'text-gray-400'">
+          <template v-if="pendingLink.total">
+            有 {{ pendingLink.total }} 笔成交已过 3 个交易日仍无档位动作关联。到账单页按「档位动作 =
+            未关联（随性交易）」筛出，逐笔补挂；确有体系外操作就挂「非档位 · 移仓 / 逻辑止损」。
+          </template>
+          <template v-else>近 3 个交易日的成交已全部关联档位动作，没有游离在规则之外的交易。</template>
+        </div>
+
+        <!--
           ② 档位压力表（2026-11-15 上移到右栏最前）：
           它是档位选择的唯一入口，先选档再看下面两张总表，操作路径更顺。
           五档 + 现价基准，点击整行批量套用左栏滑块；套用遵循修正锚（已越过档位的
@@ -891,15 +948,19 @@ const sortedItems = computed(() => {
                   保证金Δ
                   <b>{{ fmtMoney(result.subjects[sym]?.margin_delta) }}</b>
                 </span>
-                <!-- 假设价剧本命中判定 -->
+                <!-- 到档动作：假设价落进某档 → 该档全部预案动作（2026-12-08 档位动作表口径） -->
                 <span
-                  v-for="p in result.subjects[sym]?.plans_at ?? []"
-                  :key="p.seq"
-                  class="text-11px"
-                  :class="p.hit_at ? 'text-orange-500 font-500' : 'text-gray-400'"
+                  v-for="a in result.subjects[sym]?.tier_actions_at ?? []"
+                  :key="a.action_type"
+                  class="text-11px text-orange-500 font-500"
                 >
-                  剧本{{ p.trade_symbol }} {{ p.b_s }}{{ p.o_c || '' }} @ {{ fmtPrice(p.effective_trigger) }}
-                  {{ p.hit_at ? '命中' : '未到' }}
+                  {{ a.action_label }}
+                </span>
+                <span
+                  v-if="result.subjects[sym]?.tier_at && !result.subjects[sym]?.tier_actions_at.length"
+                  class="text-11px text-gray-400"
+                >
+                  该档无预案动作
                 </span>
               </div>
             </div>

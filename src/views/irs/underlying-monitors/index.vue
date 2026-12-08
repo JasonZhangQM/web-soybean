@@ -230,16 +230,20 @@ const EXPOSURE_NOTES = [
 
 const columns = [
   {
-    // 名称是档案入口：点了开抽屉（编辑标的信息在抽屉头部与右侧「操作」列）
+    // 名称是档案入口：点了开抽屉（编辑标的信息在抽屉头部与右侧「操作」列）。
+    // 红名提醒：没做过研究（无最新结论）或复核已到期——档案不完整的两处缺口
     title: '名称',
     key: 'name',
     width: 100,
-    render: (row: Api.Irs.UnderlyingMonitor) =>
-      h(
+    render: (row: Api.Irs.UnderlyingMonitor) => {
+      const noResearch = !row.research_conclusion;
+      const reviewOverdue = !!row.next_review && row.next_review < TODAY;
+      return h(
         NButton,
-        { text: true, type: 'primary', onClick: () => openDrawer(row) },
+        { text: true, type: noResearch || reviewOverdue ? 'error' : 'primary', onClick: () => openDrawer(row) },
         { default: () => row.name || row.symbol }
-      )
+      );
+    }
   },
   {
     // 标的项下持仓敞口合计：后端算、后端倒序，前端只展示（金额格式与档位 Tab 同源）

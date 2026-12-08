@@ -19,16 +19,15 @@ import { fetchBillNotes, saveBillNote, fetchAllPlans } from '@/service/api';
 
 defineOptions({ name: 'BillNotePanel' });
 
-/** 剧本下拉的数据形态：账单页自己拉全量，标的页直接传该标的已有的剧本 */
+/** 剧本下拉的数据形态：2026-12-08 改造后 = (标的, 档位, 动作) 三元组 + 派生中文标签 */
 type PlanLite = {
   id: number;
   underlying_symbol: string;
-  trade_symbol: string;
-  b_s: string;
-  o_c?: string | null;
+  tier: string;
+  action_type: string;
   is_cancelled?: boolean;
-  reason?: string | null;
-  trigger_op?: string | null;
+  tier_label?: string;
+  action_label?: string;
 };
 
 const props = defineProps<{
@@ -73,7 +72,7 @@ function buildOptions(list: PlanLite[]) {
     .filter(p => !p.is_cancelled)
     .map(p => ({
       value: p.id,
-      label: `${p.underlying_symbol} ${p.trade_symbol} ${p.b_s}${p.o_c || ''} — ${(p.reason || p.trigger_op || '').slice(0, 14)}`
+      label: `${p.underlying_symbol} ${p.tier_label ?? p.tier}·${p.action_label ?? p.action_type}`
     }));
 }
 
@@ -154,11 +153,12 @@ defineExpose({ save });
 <template>
   <div>
     <div class="mb-12px flex items-center gap-8px">
-      <span class="shrink-0 text-12px text-gray-500">执行剧本</span>
+      <span class="shrink-0 text-12px text-gray-500">执行档位动作</span>
       <NSelect
         :value="selectedPlanId"
         :options="planOptions"
-        placeholder="这条笔记执行了哪条剧本（可选）"
+        placeholder="这条笔记执行了哪个档位动作（可选）"
+        clearable
         filterable
         size="small"
         class="flex-1"
@@ -183,7 +183,10 @@ defineExpose({ save });
         />
       </div>
       <NAlert v-if="hasDirty" type="warning" :bordered="false" :show-icon="false">
-        有未保存的改动：想法与剧本不会自动提交，请点下方「保存」。
+        有未保存的改动：想法与档位动作不会自动提交，请点下方「保存」。
+        <template v-if="!draft.trim() && selectedPlanId === null">
+          两项都清空并保存 = 删除整条笔记（含原有关联）。
+        </template>
       </NAlert>
     </NSpin>
   </div>

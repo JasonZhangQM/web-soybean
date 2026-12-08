@@ -1,16 +1,16 @@
 <script setup lang="ts">
 /**
- * 剧本与成交 Tab
+ * 档位动作与成交 Tab
  *
- * 剧本的三件关键事：
- * 1. **触发点可以是档位引用**（`trigger_ref`）：写「低」而不是写死 3.62，档位改版后剧本
- *    自动跟随——有效触发价 = `trigger_price ?? 当前档位值`，由后端算好放在
- *    `effective_trigger` / `trigger_ref_value` 里，前端只显示不重算。
- * 2. **状态是派生的**：暂停 / 生效，不要在前端另算一套。
- * 3. 成交行的「想法」来自 `bills_bill_note`，一行 = 一笔成交（后端已压掉 1:N）。
+ * 档位动作（2026-12-08 改造，方案 v5）：固定五档矩阵，(标的, 档位, 动作) 三元组。
+ * 1. **封闭枚举**：每档只允许白名单内的 1-2 个动作，行内只选动作类型，没有触发价/合约/手数——
+ *    执行细节在账单里，档位改版后动作自动跟随，不存在「档位改了、动作没跟」的裂缝。
+ * 2. **空档必须显示**：「这一档我什么都没打算做」是决策，占位灰行不过滤。
+ * 3. 成交行的「想法」来自 `bills_bill_note`，一行 = 一笔成交（后端已压掉 1:N）；
+ *    plan_id 关联即归因——笔记通过它 JOIN 到「标的·档位·动作」中文标签。
  */
-import { ref, reactive, computed, h, onMounted, watch } from 'vue';
-import { NButton, NTag, NTooltip } from 'naive-ui';
+import { ref, computed, h, onMounted, watch } from 'vue';
+import { NButton, NDropdown, NTag, NTooltip } from 'naive-ui';
 import {
   saveUnderlyingPlan,
   deleteUnderlyingPlan,
@@ -22,152 +22,115 @@ import BillNotePanel from '@/views/bills/bills/modules/BillNotePanel.vue';
 import { useBillsStore } from '@/store/modules/bills';
 import UnderlyingDataTable from './UnderlyingDataTable.vue';
 import SectionBar from './SectionBar.vue';
-import { REF_LABEL, STATUS_TYPE, triggerText } from './planFormat';
+import { TIER_ORDER, TIER_LABELS, ACTION_LABELS, TIER_ACTIONS, OFF_TIER, fmtPlanNum } from './planFormat';
 
 defineOptions({ name: 'UnderlyingPlanTab' });
 
-const props = defineProps<{ umId: number; symbol: string }>();
+const props = defineProps<{ umId: number; symbol: string; um: Api.Irs.UnderlyingMonitor }>();
 const emit = defineEmits<{ (e: 'dirty'): void }>();
 
 // 自管数据（懒加载，切到本 Tab 时 onMounted 拉）
 const plans = ref<Api.Irs.UnderlyingPlan[]>([]);
 const trades = ref<UnderlyingTrade[]>([]);
+const saving = ref(false);
+const deletingId = ref<number | null>(null);
+
 async function loadPlans() {
   const { data, error } = await fetchUnderlyingMonitorPlans(props.umId);
   if (!error && data) plans.value = data;
 }
 
-const REF_OPTIONS = Object.entries(REF_LABEL).map(([value, label]) => ({ value, label }));
-const OP_OPTIONS = [
-  { value: 'lte', label: '≤ 触发（跌到）' },
-  { value: 'gte', label: '≥ 触发（涨到）' }
-];
-
-const showModal = ref(false);
-const saving = ref(false);
-const deletingSeq = ref<number | null>(null);
-const editingPlanId = ref<number | null>(null);
-
-const form = reactive<{
-  seq: number;
-  trade_symbol: string;
-  b_s: string;
-  o_c: string | null;
-  trigger_op: string;
-  trigger_price: number | null;
-  trigger_ref: string | null;
-  qty: number | null;
-  reason: string;
-  is_cancelled: boolean;
-}>({
-  seq: 1,
-  trade_symbol: '',
-  b_s: '买',
-  o_c: '开',
-  trigger_op: 'lte',
-  trigger_price: null,
-  trigger_ref: null,
-  qty: null,
-  reason: '',
-  is_cancelled: false
-});
-
+// ---------------- 五档矩阵 ----------------
 /**
- * 合约代码候选 —— **只是建议，不是白名单**。
- *
- * 来源：该标的「已归属成交」里出现过的 symbol（`props.trades`，链路是
- * `GET /underlying-monitors/{id}/trades` → `um_map.trades_of` →
- * `bills_bill JOIN bills_group_symbol ON (category, symbol) WHERE g.underlying_symbol = 标的`）。
- *
- * 所以它只包含**已经成交过的合约**。新挂牌的期权合约（如 IO2612 刚上市）、
- * 还没建仓的下一步滚仓合约，系统里根本不存在，永远进不了这个列表 ——
- * 这正是输入框必须允许自由输入、不能退化成「只能选」的原因。
- *
- * ⚠️ NAutoComplete 选中后 `v-model` 拿到的是 `option.label`，不是 `option.value`。
- * 所以 label 必须是纯代码；富文本放 `display`，交给 renderTradeSymbolLabel 渲染。
+ * 落档口径（方案 §9，与后端 um_version.tier_of 同式）：左闭右开、跌破即入档。
+ * 这是纯显示判定（矩阵高亮），后端情景命中另有同一口径实现，两处必须同步改。
  */
-const tradeSymbolOptions = computed(() => {
-  const seen = new Set<string>();
-  const out: Array<{ label: string; value: string; display: string }> = [];
-  for (const t of trades.value) {
-    if (seen.has(t.symbol)) continue;
-    seen.add(t.symbol);
-    out.push({
-      label: t.symbol,
-      value: t.symbol,
-      display: t.name ? `${t.symbol} ${t.name}` : t.symbol
-    });
-  }
-  return out;
+function tierOf(pp: Record<string, number | null>, price: number | null): string | null {
+  if (price == null || pp.pp_l == null || pp.pp_m == null || pp.pp_h == null) return null;
+  if (price < pp.pp_l) return 'pp_el';
+  if (price < pp.pp_m) return 'pp_l';
+  if (price < pp.pp_h) return 'pp_m';
+  if (pp.pp_eh == null) return null;
+  return price >= pp.pp_eh ? 'pp_eh' : 'pp_h';
+}
+
+const ppMap = computed<Record<string, number | null>>(() => ({
+  pp_el: props.um.pp_el != null ? Number(props.um.pp_el) : null,
+  pp_l: props.um.pp_l != null ? Number(props.um.pp_l) : null,
+  pp_m: props.um.pp_m != null ? Number(props.um.pp_m) : null,
+  pp_h: props.um.pp_h != null ? Number(props.um.pp_h) : null,
+  pp_eh: props.um.pp_eh != null ? Number(props.um.pp_eh) : null
+}));
+
+const currentTier = computed(() => tierOf(ppMap.value, props.um.price != null ? Number(props.um.price) : null));
+
+/** 距现价：(档位价 / 现价 − 1) × 100，带符号一位小数；现价或档位缺失显示 — */
+function distText(pp: number | null): string {
+  if (pp == null || props.um.price == null) return '—';
+  const pct = (pp / Number(props.um.price) - 1) * 100;
+  return `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+}
+
+/** 矩阵行：固定五档、极高在顶（与方案 §7.3 示例一致），空档占位不过滤 */
+const matrixRows = computed(() =>
+  [...TIER_ORDER].reverse().map(tier => {
+    const pp = ppMap.value[tier];
+    const configured = plans.value.filter(p => p.tier === tier);
+    return {
+      tier,
+      tierLabel: TIER_LABELS[tier],
+      pp,
+      ppText: fmtPlanNum(pp),
+      dist: distText(pp),
+      isCurrent: currentTier.value === tier,
+      actions: TIER_ACTIONS[tier].map(action => {
+        const plan = configured.find(p => p.action_type === action);
+        return { action, label: ACTION_LABELS[action], plan };
+      })
+    };
+  })
+);
+
+/** 非档位行：逻辑止损 / 持仓增利。不因到档而发起，但也不是随性交易。
+ *  单独一行而不是塞进 matrixRows —— TIER_ORDER 只有五档，塞进去会多出一个假档位行，
+ *  档位价与距现价两列对它也永远是空值。
+ *  移仓不在此行（2026-12-08 删）：移仓两条腿挂发起该仓位的档位动作，归因才不会被拆成两笔。 */
+const offRow = computed(() => {
+  const configured = plans.value.filter(p => p.tier === OFF_TIER);
+  return {
+    tier: OFF_TIER,
+    tierLabel: TIER_LABELS[OFF_TIER],
+    actions: TIER_ACTIONS[OFF_TIER].map(action => {
+      const plan = configured.find(p => p.action_type === action);
+      return { action, label: ACTION_LABELS[action], plan };
+    })
+  };
 });
 
-/** 下拉项显示「代码 + 名称」，选中后 v-model 只拿纯代码 */
-function renderTradeSymbolLabel(option: { display?: string; label?: string }) {
-  return option.display || option.label || '';
-}
-
-function openNew() {
-  editingPlanId.value = null;
-  const maxSeq = plans.value.reduce((m, p) => Math.max(m, p.seq), 0);
-  form.seq = maxSeq + 1;
-  // 只有唯一一个历史合约才预填。≥2 个时预填第一个等于替你猜，猜错了保存前也看不出来。
-  form.trade_symbol = tradeSymbolOptions.value.length === 1 ? tradeSymbolOptions.value[0].label : '';
-  form.b_s = '买';
-  form.o_c = '开';
-  form.trigger_op = 'lte';
-  form.trigger_price = null;
-  form.trigger_ref = null;
-  form.qty = null;
-  form.reason = '';
-  form.is_cancelled = false;
-  showModal.value = true;
-}
-
-function openEdit(p: Api.Irs.UnderlyingPlan) {
-  editingPlanId.value = p.id;
-  form.seq = p.seq;
-  form.trade_symbol = p.trade_symbol;
-  form.b_s = p.b_s;
-  form.o_c = p.o_c;
-  form.trigger_op = p.trigger_op || 'lte';
-  form.trigger_price = p.trigger_price != null ? Number(p.trigger_price) : null;
-  form.trigger_ref = p.trigger_ref;
-  form.qty = p.qty;
-  form.reason = p.reason ?? '';
-  form.is_cancelled = p.is_cancelled;
-  showModal.value = true;
-}
-
-async function handleSave() {
-  // 自由输入的唯一风险是粘进来带空格/换行，落库前清掉（大小写不能动：SHFE.au2612P880 有大写有小写）
-  const tradeSymbol = (form.trade_symbol ?? '').trim();
-  if (!tradeSymbol) {
-    window.$message?.warning('请填实际下单的合约代码');
-    return;
+async function addAction(tier: string, action: string) {
+  saving.value = true;
+  try {
+    const { error } = await saveUnderlyingPlan(props.umId, { tier, action_type: action });
+    if (!error) {
+      window.$message?.success(`已登记：${TIER_LABELS[tier]} · ${ACTION_LABELS[action]}`);
+      await loadPlans();
+      emit('dirty');
+    }
+  } finally {
+    saving.value = false;
   }
-  form.trade_symbol = tradeSymbol;
-  // 触发价与档位引用二选一：都填以显式价为准（后端也是这个优先级），提示一下避免误会
-  if (form.trigger_price == null && !form.trigger_ref) {
-    window.$message?.warning('触发价和档位引用至少填一个，否则这条剧本没有触发条件');
-    return;
-  }
+}
+
+async function toggleCancel(p: Api.Irs.UnderlyingPlan) {
   saving.value = true;
   try {
     const { error } = await saveUnderlyingPlan(props.umId, {
-      seq: form.seq,
-      trade_symbol: form.trade_symbol,
-      b_s: form.b_s,
-      o_c: form.o_c || null,
-      trigger_op: form.trigger_op,
-      trigger_price: form.trigger_price,
-      trigger_ref: form.trigger_ref,
-      qty: form.qty,
-      reason: form.reason || null,
-      is_cancelled: form.is_cancelled
+      tier: p.tier,
+      action_type: p.action_type,
+      is_cancelled: !p.is_cancelled
     });
     if (!error) {
-      window.$message?.success('剧本已保存');
-      showModal.value = false;
+      window.$message?.success(p.is_cancelled ? '已启用' : '已软停用（归因保留）');
       await loadPlans();
       emit('dirty');
     }
@@ -178,100 +141,42 @@ async function handleSave() {
 
 function handleDelete(p: Api.Irs.UnderlyingPlan) {
   window.$dialog?.warning({
-    title: `删除第 ${p.seq} 条剧本？`,
-    content: `${p.trade_symbol} ${p.b_s}${p.o_c ?? ''}。删了就查不到「当时打算怎么做」了；如果只是暂时不做，改「暂停」比删除好。`,
+    title: `删除「${TIER_LABELS[p.tier]} · ${p.action_label}」？`,
+    content:
+      '删了就查不到「当时打算怎么做」了；这条档位动作被成交笔记关联过的话，删除会让那些笔记的归因断链。只是暂时不做请用「软停用」。',
     positiveText: '仍要删除',
     negativeText: '取消',
     onPositiveClick: async () => {
-      deletingSeq.value = p.seq;
+      deletingId.value = p.id;
       try {
-        const { error } = await deleteUnderlyingPlan(props.umId, p.seq);
+        const { error } = await deleteUnderlyingPlan(props.umId, p.id);
         if (!error) {
           window.$message?.success('已删除');
           await loadPlans();
           emit('dirty');
         }
       } finally {
-        deletingSeq.value = null;
+        deletingId.value = null;
       }
     }
   });
 }
 
-// ---------------- 分页 ----------------
-/**
- * 剧本默认 5 条/页、5 条及以下隐藏整条分页器（2026-11-10 用户定，与「档位版本」同款）：
- * 交给 `UnderlyingDataTable` 的 `hideWhenFit`，判据用生效页大小，不在此自己算显隐。
- * ⚠️ 归属成交是**服务端分页**、默认仍是 10 条/页（见下面 `pageSize`），本次不改。
- *
- * scroll-x 不手写常量：`UnderlyingDataTable` 按列宽和自动算（铁律 4.11 的漂移问题
- * 就是「改了列宽忘改常量」，交给它算一次解决）。
- */
-const PAGE_SIZE = 5;
+/** 已配置动作的下拉项：软停用/启用 + 删除（点 tag 弹出） */
+function planDropdown(p: Api.Irs.UnderlyingPlan) {
+  return [
+    { label: p.is_cancelled ? '启用' : '软停用（保留归因）', key: 'toggle' },
+    { label: '删除', key: 'delete' }
+  ];
+}
 
-const planColumns = [
-  { title: '序', key: 'seq', width: 50 },
-  {
-    title: '合约',
-    key: 'trade_symbol',
-    width: 190,
-    render: (p: Api.Irs.UnderlyingPlan) => h('span', { style: 'user-select: text' }, p.trade_symbol)
-  },
-  { title: '方向', key: 'dir', width: 90, render: (p: Api.Irs.UnderlyingPlan) => `${p.b_s}${p.o_c ?? ''}` },
-  {
-    title: '触发条件',
-    key: 'trigger',
-    // 用 width 而不是 minWidth：scroll-x 要的是精确列宽和，minWidth 无法求和
-    width: 280,
-    render: (p: Api.Irs.UnderlyingPlan) => h('span', { class: 'text-12px' }, triggerText(p))
-  },
-  {
-    title: '每次手数',
-    key: 'qty',
-    width: 80,
-    align: 'right' as const,
-    render: (p: Api.Irs.UnderlyingPlan) => p.qty ?? '-'
-  },
-  {
-    title: '状态',
-    key: 'status',
-    width: 90,
-    render: (p: Api.Irs.UnderlyingPlan) =>
-      h(NTag, { size: 'small', bordered: false, type: STATUS_TYPE[p.status] ?? 'default' }, { default: () => p.status })
-  },
-  {
-    title: '理由',
-    key: 'reason',
-    width: 200,
-    ellipsis: { tooltip: true },
-    render: (p: Api.Irs.UnderlyingPlan) => p.reason || '-'
-  },
-  {
-    title: '操作',
-    key: 'action',
-    width: 170,
-    render: (p: Api.Irs.UnderlyingPlan) =>
-      h('div', { class: 'flex gap-8px' }, [
-        h(
-          NButton,
-          { text: true, size: 'tiny', type: 'primary', onClick: () => openEdit(p) },
-          { default: () => '编辑' }
-        ),
-        h(
-          NButton,
-          {
-            text: true,
-            size: 'tiny',
-            type: 'error',
-            loading: deletingSeq.value === p.seq,
-            onClick: () => handleDelete(p)
-          },
-          { default: () => '删除' }
-        )
-      ])
-  }
-];
+function onPlanSelect(key: string | number, p?: Api.Irs.UnderlyingPlan) {
+  if (!p) return;
+  if (key === 'toggle') toggleCancel(p);
+  else if (key === 'delete') handleDelete(p);
+}
 
+// ---------------- 归属成交（服务端分页 + 筛选，保持原状） ----------------
 const tradeColumns = [
   { title: '分类', key: 'category', width: 70 },
   {
@@ -312,9 +217,9 @@ const tradeColumns = [
     render: (t: UnderlyingTrade) => (t.amount_act != null ? Number(t.amount_act).toFixed(2) : '-')
   },
   {
-    title: '剧本',
+    title: '档位动作',
     key: 'plan_id',
-    width: 120,
+    width: 130,
     render: (t: UnderlyingTrade) => renderPlan(t)
   },
   {
@@ -326,14 +231,14 @@ const tradeColumns = [
   { title: '账户', key: 'account', width: 60 }
 ];
 
-/** 剧本 id → 简称（与 /bills/bills 一致：代码 + 买卖开平） */
+/** 档位动作 id → 简称（与 /bills/bills 一致：档位·动作） */
 const planLabelMap = computed(() => {
   const m = new Map<number, string>();
-  for (const p of plans.value) m.set(p.id, `${p.trade_symbol} ${p.b_s}${p.o_c || ''}`);
+  for (const p of plans.value) m.set(p.id, `${p.tier_label}·${p.action_label}`);
   return m;
 });
 
-/** 剧本列：点击进入「记一笔」，可改关联剧本；未关联时也提供入口 */
+/** 档位动作列：点击进入「记一笔」，可改关联；未关联时也提供入口 */
 function renderPlan(t: UnderlyingTrade) {
   if (t.plan_id == null) {
     return h(
@@ -342,7 +247,7 @@ function renderPlan(t: UnderlyingTrade) {
       { default: () => '未关联' }
     );
   }
-  const full = planLabelMap.value.get(t.plan_id) ?? `剧本 #${t.plan_id}`;
+  const full = planLabelMap.value.get(t.plan_id) ?? `动作 #${t.plan_id}`;
   return h(
     NTooltip,
     { trigger: 'hover', placement: 'bottom-start', style: 'max-width: 460px' },
@@ -356,7 +261,7 @@ function renderPlan(t: UnderlyingTrade) {
           },
           full
         ),
-      default: () => h('div', { style: 'white-space: pre-wrap' }, `剧本 #${t.plan_id}\n${full}`)
+      default: () => h('div', { style: 'white-space: pre-wrap' }, `档位动作 #${t.plan_id}\n${full}`)
     }
   );
 }
@@ -393,7 +298,7 @@ function renderIdea(t: UnderlyingTrade) {
   );
 }
 
-// ---- 成交分页 + 剧本 / 分类 / 账户 / 合约筛选（全部服务端，避免只在前 50 笔里筛） ----
+// ---- 成交分页 + 档位动作 / 分类 / 账户 / 合约筛选（全部服务端，避免只在前 50 笔里筛） ----
 const billsStore = useBillsStore();
 const planFilter = ref<number | null>(null);
 const categoryFilter = ref<string | null>(null);
@@ -401,14 +306,13 @@ const accountFilter = ref<string | null>(null);
 const symbolFilter = ref('');
 const tradeTotal = ref<number | null>(null);
 const page = ref(1);
-/** 归属成交默认 10 条/页，服务端分页，保持原状；与列表页默认页大小一致 */
+/** 归属成交默认 10 条/页，服务端分页；与列表页默认页大小一致 */
 const pageSize = ref(10);
-const planFilterOptions = computed(() => plans.value.map(p => ({ label: `#${p.id} ${p.trade_symbol}`, value: p.id })));
-const categoryFilterOptions = computed(() => {
-  const set = new Set<string>();
-  for (const t of trades.value) set.add(t.category);
-  return [...set].sort().map(c => ({ label: c, value: c }));
-});
+const planFilterOptions = computed(() =>
+  plans.value.map(p => ({ label: `#${p.id} ${p.tier_label}·${p.action_label}`, value: p.id }))
+);
+// 分类选项用账单 store 的全局缓存（覆盖全部类别，不限当前页成交出现过的）
+const categoryOptions = computed(() => billsStore.getCategoryOptions());
 const accountOptions = computed(() => billsStore.getAccountOptions());
 
 /** 拉取指定页；页码越界（如删了数据）时回退到第 1 页 */
@@ -448,10 +352,18 @@ function searchFromFirst() {
   loadTrades(1);
 }
 
+// 条件变动实时筛选：下拉项变化立即从第 1 页重查
 watch([planFilter, categoryFilter, accountFilter], searchFromFirst);
-// 合约是输入框：回车 / 清空才触发，避免每敲一个字就打一次接口
+
+// 合约输入防抖 300ms 后实时筛选（服务端模糊查询，不每字符打接口）；清空立即查
+let symbolTimer: ReturnType<typeof setTimeout> | undefined;
 function handleSymbolFilterInput(value: string) {
-  if (!value) searchFromFirst();
+  clearTimeout(symbolTimer);
+  if (!value) {
+    searchFromFirst();
+    return;
+  }
+  symbolTimer = setTimeout(searchFromFirst, 300);
 }
 
 function resetFilters() {
@@ -461,17 +373,16 @@ function resetFilters() {
   symbolFilter.value = '';
   searchFromFirst();
 }
-// 注：之前 watch(() => props.trades, ...) 用于抽屉刷新后重拉成交；
-// 现在 PlanTab 自管 plans + 保存笔记只 loadTrades，不再 emit('refresh')，该 watch 已不需要
 
 onMounted(() => {
-  // 账户选项复用账单 store 的全局缓存（首次拉取后不再重复请求）
+  // 账户/分类选项复用账单 store 的全局缓存（首次拉取后不再重复请求）
   billsStore.loadAccounts();
+  billsStore.loadCategories();
   loadPlans();
   loadTrades(1);
 });
 
-// ---- 记一笔弹窗（与账单页同一个面板：想法 + 剧本整体保存） ----
+// ---- 记一笔弹窗（与账单页同一个面板：想法 + 档位动作整体保存） ----
 const showNoteModal = ref(false);
 const noteTrade = ref<UnderlyingTrade | null>(null);
 const notePanelRef = ref<InstanceType<typeof BillNotePanel> | null>(null);
@@ -490,34 +401,134 @@ async function handleNoteSave() {
     emit('dirty');
   }
 }
-
-// 编辑已有剧本时，「有效触发价」跟着档位变化：这里只提示，不重算
-watch(
-  () => form.trigger_ref,
-  val => {
-    if (val && form.trigger_price != null) {
-      // 两者都填时以显式价为准——明确告诉用户，否则会以为引用生效了
-      window.$message?.info('已同时填了触发价和档位引用：以显式触发价为准，清空触发价才会跟随档位');
-    }
-  }
-);
 </script>
 
 <template>
   <div>
-    <SectionBar :title="`剧本(${plans.length})`">
+    <SectionBar :title="`档位动作(${plans.filter(p => !p.is_cancelled).length})`">
       <span class="text-12px text-gray-400">
-        长期有效的档位动作，可反复执行；触发点写「低 / 中 / 高」= 引用档位，档位改版后自动跟随
+        固定五档预案，档位改版后动作自动跟随；空档 = 这档什么都不做，也是决策，不过滤
       </span>
-      <template #actions>
-        <NButton size="tiny" @click="openNew">新增剧本</NButton>
-      </template>
     </SectionBar>
-    <UnderlyingDataTable :columns="planColumns" :data="plans" :page-size="PAGE_SIZE" hide-when-fit />
-    <!-- <NEmpty v-if="!plans.length" size="small" description="还没有剧本" class="my-8px" /> -->
+    <!--
+      五档矩阵：极高在顶、极低在底；当前档整行高亮。
+      动作列 = 该档白名单内的全部动作：已配置显示实心 tag（点弹出 停用/删除），
+      未配置显示虚线「+ 动作名」占位（点击即登记），停用的灰显并注「已停用」。
+    -->
+    <table class="mb-12px w-full border-collapse text-13px">
+      <thead>
+        <tr class="text-left text-12px text-gray-500">
+          <th class="border-b px-8px py-6px font-400" style="width: 120px">档位</th>
+          <th class="border-b px-8px py-6px text-right font-400" style="width: 110px">档位价</th>
+          <th class="border-b px-8px py-6px text-right font-400" style="width: 90px">距现价</th>
+          <th class="border-b px-8px py-6px font-400">动作</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="row in matrixRows" :key="row.tier" :class="row.isCurrent ? 'bg-orange-50' : ''">
+          <td class="border-b px-8px py-6px">
+            <span :class="row.isCurrent ? 'font-600' : ''">{{ row.tierLabel }}</span>
+            <NTag v-if="row.isCurrent" size="tiny" type="warning" :bordered="false" class="ml-6px">当前档</NTag>
+          </td>
+          <td class="border-b px-8px py-6px text-right" style="user-select: text">{{ row.ppText }}</td>
+          <td class="border-b px-8px py-6px text-right text-12px">{{ row.dist }}</td>
+          <td class="border-b px-8px py-6px">
+            <div class="flex flex-wrap gap-6px">
+              <template v-for="a in row.actions" :key="a.action">
+                <!-- 已配置：实心/灰显 tag，点开下拉（软停用/删除） -->
+                <NDropdown
+                  v-if="a.plan"
+                  trigger="click"
+                  :options="planDropdown(a.plan)"
+                  @select="key => onPlanSelect(key, a.plan)"
+                >
+                  <NTag
+                    size="small"
+                    :bordered="false"
+                    :type="a.plan.is_cancelled ? 'default' : 'success'"
+                    :class="a.plan.is_cancelled ? 'opacity-60' : ''"
+                    class="cursor-pointer"
+                  >
+                    {{ a.label }}{{ a.plan.is_cancelled ? '（已停用）' : '' }}
+                  </NTag>
+                </NDropdown>
+                <!-- 未配置：虚线占位，点击即登记该动作 -->
+                <NTag
+                  v-else
+                  size="small"
+                  dashed
+                  type="default"
+                  class="cursor-pointer opacity-70"
+                  @click="addAction(row.tier, a.action)"
+                >
+                  + {{ a.label }}
+                </NTag>
+              </template>
+            </div>
+          </td>
+        </tr>
+
+        <!-- 非档位：虚线分隔，不与五档同色阶——它不是档位，没有档位价也没有距现价 -->
+        <tr class="border-t border-dashed border-gray-300">
+          <td class="px-8px py-6px text-gray-500">
+            {{ offRow.tierLabel }}
+            <NTooltip trigger="hover">
+              <template #trigger>
+                <span class="ml-2px cursor-help text-11px text-gray-400">ⓘ</span>
+              </template>
+              不因到档而发起的合法操作。逻辑止损 = 逻辑被证伪而离场（低档与中档白名单没有减仓
+              动作，止损只能落这里）；持仓增利 = 有仓就做的常态收租 / 网格 / 做 T，与价格落在哪一档
+              无关。不登记这些，会被「无关联=随性交易」判成违规。
+              <br />
+              <br />
+              持仓增利 ≠ 高档的卖出认购：后者是「涨到高档才卖」，前者是「有仓就滚动卖」。价格在低档 仍持卖 call
+              义务仓的，归持仓增利——归卖出认购会伪造一次高档减仓。
+              <br />
+              <br />
+              移仓（换月 / 滚动）不在此处：平旧仓与开新仓两条腿都挂「发起该仓位的那条档位动作」，
+              滚动盈亏才能并成一次循环的净额。拆开挂会把一次机械换月记成平一次 + 开一次。
+            </NTooltip>
+          </td>
+          <td class="px-8px py-6px text-right text-gray-400">—</td>
+          <td class="px-8px py-6px text-right text-gray-400">—</td>
+          <td class="px-8px py-6px">
+            <div class="flex flex-wrap gap-6px">
+              <template v-for="a in offRow.actions" :key="a.action">
+                <NDropdown
+                  v-if="a.plan"
+                  trigger="click"
+                  :options="planDropdown(a.plan)"
+                  @select="key => onPlanSelect(key, a.plan)"
+                >
+                  <NTag
+                    size="small"
+                    :bordered="false"
+                    :type="a.plan.is_cancelled ? 'default' : 'info'"
+                    :class="a.plan.is_cancelled ? 'opacity-60' : ''"
+                    class="cursor-pointer"
+                  >
+                    {{ a.label }}{{ a.plan.is_cancelled ? '（已停用）' : '' }}
+                  </NTag>
+                </NDropdown>
+                <NTag
+                  v-else
+                  size="small"
+                  dashed
+                  type="default"
+                  class="cursor-pointer opacity-70"
+                  @click="addAction(offRow.tier, a.action)"
+                >
+                  + {{ a.label }}
+                </NTag>
+              </template>
+            </div>
+          </td>
+        </tr>
+      </tbody>
+    </table>
 
     <SectionBar :title="`归属成交(${tradeTotal ?? trades.length}笔)`">
-      <span class="text-12px text-gray-400">点「剧本」或「想法」可关联剧本、写想法</span>
+      <span class="text-12px text-gray-400">点「档位动作」或「想法」可关联动作、写想法</span>
     </SectionBar>
     <div class="mb-8px flex flex-wrap items-center gap-8px">
       <NSelect
@@ -526,13 +537,14 @@ watch(
         clearable
         filterable
         size="small"
-        placeholder="按剧本筛选"
+        placeholder="按档位动作筛选"
         style="width: 190px"
       />
       <NSelect
         v-model:value="categoryFilter"
-        :options="categoryFilterOptions"
+        :options="categoryOptions"
         clearable
+        filterable
         size="small"
         placeholder="按分类筛选"
         style="width: 110px"
@@ -549,12 +561,10 @@ watch(
         v-model:value="symbolFilter"
         clearable
         size="small"
-        placeholder="合约/名称模糊筛选，回车"
+        placeholder="合约/名称模糊筛选，实时"
         style="width: 200px"
         @update:value="handleSymbolFilterInput"
-        @keyup.enter="searchFromFirst"
       />
-      <NButton size="small" @click="searchFromFirst">搜索</NButton>
       <NButton size="small" @click="resetFilters">重置</NButton>
     </div>
     <UnderlyingDataTable :columns="tradeColumns" :data="trades" :page-size="0" />
@@ -570,107 +580,12 @@ watch(
         @update:page-size="handlePageSizeChange"
       />
     </div>
-    <!--
- <NEmpty
-      v-if="!trades.length"
-      size="small"
-      :description="hasFilter ? '没有符合筛选条件的成交' : '这个标的还没有归属的成交'"
-      class="my-8px"
-    /> 
--->
 
-    <NDrawer v-model:show="showModal" placement="left" width="520px" :mask-closable="false">
-      <NDrawerContent closable :native-scrollbar="false">
-        <template #header>
-          <span class="font-500">{{ editingPlanId ? '修改剧本' : '新增剧本' }}</span>
-        </template>
-        <NForm label-placement="left" label-width="90px" :show-feedback="false">
-          <NFormItem label="序号">
-            <NInputNumber v-model:value="form.seq" :precision="0" :min="1" style="width: 120px" />
-            <span class="ml-8px text-12px text-gray-400">同标的下序号唯一，保存会覆盖同序号那条</span>
-          </NFormItem>
-          <NFormItem label="合约代码">
-            <div class="w-full">
-              <NAutoComplete
-                v-model:value="form.trade_symbol"
-                :options="tradeSymbolOptions"
-                :render-label="renderTradeSymbolLabel"
-                clearable
-                placeholder="直接输入合约代码，如 SHFE.au2612 / CFFEX.IO2612-P-4000"
-                style="width: 100%"
-              />
-              <div class="mt-4px text-12px text-gray-400">
-                可输入任意代码（包括系统里还没有的新挂牌合约）。
-                <template v-if="tradeSymbolOptions.length">
-                  下拉里的 {{ tradeSymbolOptions.length }} 个只是该标的成交过的历史合约，供参考，不作校验。
-                </template>
-                <template v-else>该标的还没有成交记录，直接输入即可。</template>
-              </div>
-            </div>
-          </NFormItem>
-          <NFormItem label="方向">
-            <NSpace>
-              <NSelect
-                v-model:value="form.b_s"
-                :options="[
-                  { label: '买', value: '买' },
-                  { label: '卖', value: '卖' }
-                ]"
-                style="width: 100px"
-              />
-              <NSelect
-                v-model:value="form.o_c"
-                :options="[
-                  { label: '开', value: '开' },
-                  { label: '平', value: '平' }
-                ]"
-                clearable
-                style="width: 100px"
-              />
-            </NSpace>
-          </NFormItem>
-          <NFormItem label="触发方向">
-            <NSelect v-model:value="form.trigger_op" :options="OP_OPTIONS" style="width: 180px" />
-          </NFormItem>
-          <NFormItem label="触发价">
-            <NInputNumber v-model:value="form.trigger_price" :precision="4" :step="0.0001" style="width: 160px" />
-            <span class="ml-8px text-12px text-gray-400">填了就写死，不随档位变</span>
-          </NFormItem>
-          <NFormItem label="引用档位">
-            <NSelect
-              v-model:value="form.trigger_ref"
-              :options="REF_OPTIONS"
-              clearable
-              placeholder="不引用"
-              style="width: 160px"
-            />
-            <span class="ml-8px text-12px text-gray-400">选「低」= 触发价跟随档位「低」的当前值</span>
-          </NFormItem>
-          <NFormItem label="每次手数">
-            <NInputNumber v-model:value="form.qty" :precision="0" :min="0" style="width: 160px" />
-          </NFormItem>
-          <NFormItem label="理由">
-            <NInput v-model:value="form.reason" placeholder="为什么在这个点位做这个动作" />
-          </NFormItem>
-          <NFormItem label="暂停">
-            <NSwitch v-model:value="form.is_cancelled" />
-            <span class="ml-8px text-12px text-gray-400">暂停剧本（暂停比删除好：留下「当时想过但暂时不做」）</span>
-          </NFormItem>
-        </NForm>
-        <template #footer>
-          <NSpace justify="end">
-            <NButton @click="showModal = false">取消</NButton>
-            <NButton :loading="saving" @click="handleSave">保存</NButton>
-          </NSpace>
-        </template>
-      </NDrawerContent>
-    </NDrawer>
-
-    <!-- 记一笔：想法 + 剧本（与账单页同一个面板） -->
+    <!-- 记一笔：想法 + 档位动作（与账单页同一个面板） -->
     <NModal
       v-model:show="showNoteModal"
       preset="card"
-      title="记一笔：想法与剧本"
+      title="记一笔：想法与档位动作"
       class="w-640px"
       :mask-closable="false"
     >

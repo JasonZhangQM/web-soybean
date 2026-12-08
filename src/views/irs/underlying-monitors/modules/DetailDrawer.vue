@@ -144,7 +144,7 @@ async function handleRefreshPrice() {
 /** 子 Tab 写操作后标记 dirty，并刷新 detail（让概览 Tab 的计数/剧本列表跟上最新状态） */
 function markDirty() {
   dirty = true;
-  // 幂等：抽屉还开着就重拉一次概览数据（PlanTab 改剧本后概览的生效数会变）
+  // 幂等：抽屉还开着就重拉一次概览数据（PlanTab 改档位动作后概览的生效数会变）
   if (visible.value) load();
   // 通知概览 Tab 重拉投资逻辑只读表（LogicTab 增删改逻辑后 emit('dirty') 走到这里）
   logicVersion.value += 1;
@@ -253,8 +253,8 @@ defineExpose({ refresh: () => load(false) });
               @dirty="markDirty"
             />
           </NTabPane>
-          <NTabPane name="plan" tab="剧本与成交" display-directive="show:lazy">
-            <PlanTab :um-id="detail.um.id" :symbol="detail.um.symbol" @dirty="markDirty" />
+          <NTabPane name="plan" tab="档位动作与成交" display-directive="show:lazy">
+            <PlanTab :um-id="detail.um.id" :symbol="detail.um.symbol" :um="detail.um" @dirty="markDirty" />
           </NTabPane>
         </NTabs>
       </NSpin>

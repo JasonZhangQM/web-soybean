@@ -18,11 +18,12 @@
  * 数据由父页 types.toSubjectRow 归一化（um 表五档列是 varchar，需 Number 化），
  * 组件本身不做任何口径换算（🔒4.13），档位条只发定位结果、由父页写 overrides。
  */
+import { computed } from 'vue';
 import { NButton, NCard, NTag } from 'naive-ui';
 import TierScaleBar from './TierScaleBar.vue';
 import { type SubjectRow, tierBarOk } from './types';
 
-defineProps<{
+const props = defineProps<{
   subject: SubjectRow;
   /** 假设价：传了就在刻度条上叠第二游标 */
   hypoPrice?: number | null;
@@ -62,13 +63,19 @@ function pnlCls(v: number | null | undefined) {
   if (v == null || Math.abs(Number(v)) < 1e-9) return '';
   return Number(v) > 0 ? 'text-green-500' : 'text-red-500';
 }
+
+/** 标的名红字提醒：没做过研究（无最新结论）或复核已到期——档案不完整，与监测列表页红名同口径 */
+const nameDanger = computed(() => {
+  const r = props.subject.raw;
+  return !r.research_conclusion || (!!r.next_review && r.next_review < new Date().toISOString().slice(0, 10));
+});
 </script>
 
 <template>
   <NCard size="small">
     <template #header>
       <div class="flex flex-wrap items-center gap-8px">
-        <NButton text class="font-600" @click="emit('detail')">
+        <NButton text :type="nameDanger ? 'error' : undefined" class="font-600" @click="emit('detail')">
           {{ subject.name || subject.symbol }}
         </NButton>
         <!-- 风险敞口 / 市值 / 浮动盈亏（标的项下持仓聚合，bills_group_symbol 口径）；档位带不再占头部 -->

@@ -347,18 +347,18 @@ export function fetchAttributionByPlan(umSymbol?: string) {
   });
 }
 
-/** 无计划成交查询参数 */
-interface UnplannedBillsQueryParams {
-  /** 账户（精确匹配） */
-  account?: string | null;
-  /** 只统计某月（YYYY-MM），空 = 全部 */
-  month?: string | null;
+/** 待关联成交查询参数 */
+interface PendingLinkQueryParams {
+  /** 超期交易日数（默认 3 = T+3） */
+  days?: number;
   /** 最多返回条数 */
   limit?: number;
+  /** 只统计该日（含）之后的成交；不传=全量（含历史欠账） */
+  since?: string;
 }
 
-/** 无计划成交行（成交早于该标的任何计划的建立时间） */
-export interface UnplannedBill {
+/** 超期未关联档位动作的成交行 */
+export interface PendingLinkBill {
   id: number;
   trade_time: string;
   account: string;
@@ -367,22 +367,29 @@ export interface UnplannedBill {
   name: string;
   b_s: string | null;
   o_c: string | null;
-  price: number;
-  vol: number;
-  underlying_symbol: string;
-  /** 该标的首条计划的建立时间；null = 一笔计划都没有 */
-  first_plan_at: string | null;
+  price: number | null;
+  vol: number | null;
+  amount: number | null;
+  underlying_symbol: string | null;
 }
 
 /**
- * 无计划成交：成交时间早于该标的**任何计划**的建立时间。
+ * 待关联成交（GET /bills/bills/pending-link）：成交已过 N 个交易日仍无档位动作关联。
  *
- * 这是「先斩后奏 / 事后补计划」的唯一可算证据——研究报告日期、计划日期、
- * 成交日期三者的先后，就是纪律的度量，文本永远算不出来。
+ * 2026-12-08 口径：「无关联 = 不属于档位规则动作 = 随性交易，需避免」。
+ * 这条规则要能执行，就得有人把漏挂揪出来——否则覆盖率从 100% 滑到 60% 也不会有信号。
+ * `history_total` 是 since 之前的历史欠账（只报数不列明细，用户已决定不补）。
  */
-export function fetchUnplannedBills(params?: UnplannedBillsQueryParams) {
-  return request<{ items: UnplannedBill[]; count: number }>({
-    url: '/api/v1/bills/unplanned',
+export function fetchPendingLinkBills(params?: PendingLinkQueryParams) {
+  return request<{
+    cutoff: string | null;
+    trade_days: number;
+    total: number;
+    history_total: number;
+    items: PendingLinkBill[];
+    message?: string;
+  }>({
+    url: '/api/v1/bills/bills/pending-link',
     method: 'get',
     params
   });

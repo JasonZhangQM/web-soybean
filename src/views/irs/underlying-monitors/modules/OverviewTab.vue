@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 概览 Tab：决策卡 + 档位摘要 + 剧本摘要 + 归属合约（分页）
+ * 概览 Tab：决策卡 + 档位摘要 + 档位动作摘要 + 归属合约（分页）
  *
  * 数据全部来自瘦身版 `GET /underlying-monitors/{id}/detail`（概览最小集）。
  * 各 Tab 明细走懒加载接口（versions/research/logic/plans/groups）。
@@ -20,7 +20,6 @@ import UnderlyingDataTable from './UnderlyingDataTable.vue';
 import SectionBar from './SectionBar.vue';
 import TierScaleBar from '@/views/risk/modules/TierScaleBar.vue';
 import { tierBarOk, toSubjectRow } from '@/views/risk/modules/types';
-import { STATUS_TYPE, triggerText } from './planFormat';
 
 defineOptions({ name: 'UnderlyingOverviewTab' });
 
@@ -45,7 +44,7 @@ const reviewOverdue = computed(() => {
   return !!d && d < today;
 });
 
-/** 生效剧本数量 */
+/** 生效档位动作数量 */
 const activePlanCount = computed(() => props.detail.plans_active_count);
 
 // ---- 对应交易代码：服务端分页（10 条/页，id 倒序）+ 分类精确 / 合约模糊 ----
@@ -132,7 +131,7 @@ const budgetTag = computed(() => {
   return { type: 'default' as const, text: '不判' };
 });
 
-/** 概览只展示生效剧本（暂停的留给「剧本与成交」Tab 看全量） */
+/** 概览只展示生效的档位动作（软停用的留给「档位动作与成交」Tab 看全量） */
 const activePlans = computed(() => props.detail.plans_preview.filter(p => !p.is_cancelled));
 
 // ---- 投资逻辑（只读）：懒加载全量条目，编辑入口在「研究与复盘」Tab ----
@@ -196,38 +195,25 @@ function gotoGroupSymbols() {
 }
 
 /**
- * 概览里的剧本表 —— 只读摘要（前 10 条）。
+ * 概览「档位 → 动作」两列 —— 只读摘要。
  *
- * 剧本全量在「剧本与成交」Tab，这里只展示瘦身版 detail 返回的前 10 条。
+ * 全量（含软停用与空档占位）在「档位动作与成交」Tab，这里只展示生效动作。
  */
 const planColumns = [
-  { title: '序', key: 'seq', width: 50 },
   {
-    title: '合约',
-    key: 'trade_symbol',
-    width: 170,
-    render: (p: Api.Irs.UnderlyingPlan) => h('span', { style: 'user-select: text' }, p.trade_symbol)
-  },
-  { title: '方向', key: 'dir', width: 70, render: (p: Api.Irs.UnderlyingPlan) => `${p.b_s}${p.o_c ?? ''}` },
-  {
-    title: '触发条件',
-    key: 'trigger',
-    width: 240,
-    render: (p: Api.Irs.UnderlyingPlan) => h('span', { class: 'text-12px' }, triggerText(p))
-  },
-  {
-    title: '每次手数',
-    key: 'qty',
-    width: 70,
-    align: 'right' as const,
-    render: (p: Api.Irs.UnderlyingPlan) => p.qty ?? '-'
-  },
-  {
-    title: '状态',
-    key: 'status',
-    width: 90,
+    title: '档位',
+    key: 'tier',
+    width: 120,
     render: (p: Api.Irs.UnderlyingPlan) =>
-      h(NTag, { size: 'small', bordered: false, type: STATUS_TYPE[p.status] ?? 'default' }, { default: () => p.status })
+      h('span', [
+        p.tier_label,
+        p.tier_price != null ? h('span', { class: 'ml-6px text-12px text-gray-400' }, fmtNum(p.tier_price)) : null
+      ])
+  },
+  {
+    title: '动作',
+    key: 'action',
+    render: (p: Api.Irs.UnderlyingPlan) => p.action_label
   }
 ];
 
@@ -465,13 +451,13 @@ const levelColumns = LEVEL_META.map(m => ({
     </SectionBar>
 
     <!-- 剧本计数 -->
-    <SectionBar :title="`生效剧本(${activePlanCount})`">
+    <SectionBar :title="`档位动作(${activePlanCount})`">
       <template #actions>
-        <NButton size="tiny" text @click="emit('goto', 'plan')">去剧本与成交 Tab</NButton>
+        <NButton size="tiny" text @click="emit('goto', 'plan')">去档位动作与成交 Tab</NButton>
       </template>
     </SectionBar>
 
-    <!-- 剧本明细（只读）：只展示生效剧本，暂停的留给「剧本与成交」Tab 看全量 -->
+    <!-- 档位动作（只读「档位 → 动作」两列）：只展示生效动作，全量在「档位动作与成交」Tab -->
     <UnderlyingDataTable
       v-if="activePlans.length"
       :columns="planColumns"

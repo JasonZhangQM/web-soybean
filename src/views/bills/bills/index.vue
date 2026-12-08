@@ -520,17 +520,32 @@ function renderIdea(row: Api.Bills.Bill) {
   );
 }
 
-/** 剧本列：显示关联剧本的「代码 买卖开平」，悬停出完整标题；点击同样进入「记一笔」 */
+/** 档位动作列：显示关联动作的「标的 档位·动作」，悬停出完整标题；点击进入「记一笔」。
+ *  未关联 = 随性交易（2026-12-08 口径），因此用灰字 + 无边框按钮，悬停给解释，
+ *  而不是含糊的「未关联」四个字——这四个字现在的含义是「这笔不该做」。 */
 function renderPlan(row: Api.Bills.Bill) {
   if (row.plan_id == null) {
     return h(
-      NButton,
-      { text: true, size: 'tiny', class: 'opacity-60', onClick: () => openNote(row) },
-      { default: () => '未关联' }
+      NTooltip,
+      { trigger: 'hover', placement: 'bottom-start' },
+      {
+        trigger: () =>
+          h(
+            NButton,
+            { text: true, size: 'tiny', class: 'opacity-60', onClick: () => openNote(row) },
+            { default: () => '未关联' }
+          ),
+        default: () =>
+          h(
+            'div',
+            { style: 'white-space: pre-wrap' },
+            '未关联档位动作\n按「无关联=随性交易」的口径，这笔不属于档位规则动作。\n点这里可补挂（历史遗留可忽略）'
+          )
+      }
     );
   }
   const full = planLabelMap.value[row.plan_id];
-  const short = full ?? `剧本 #${row.plan_id}`;
+  const short = full ?? `动作 #${row.plan_id}`;
   return h(
     NTooltip,
     { trigger: 'hover', placement: 'bottom-start', style: 'max-width: 460px' },
@@ -544,7 +559,7 @@ function renderPlan(row: Api.Bills.Bill) {
           },
           short
         ),
-      default: () => h('div', { style: 'white-space: pre-wrap' }, `剧本 #${row.plan_id}\n${full ?? '（剧本已不存在）'}`)
+      default: () => h('div', { style: 'white-space: pre-wrap' }, `动作 #${row.plan_id}\n${full ?? '（动作已不存在）'}`)
     }
   );
 }
@@ -589,7 +604,7 @@ const columns = [
     width: 130,
     render: (row: Api.Bills.Bill) => renderUnderlyingSymbol(row)
   },
-  { title: '剧本', key: 'plan_id', width: 130, render: (row: Api.Bills.Bill) => renderPlan(row) },
+  { title: '档位动作', key: 'plan_id', width: 130, render: (row: Api.Bills.Bill) => renderPlan(row) },
   { title: '想法', key: 'note_idea', width: 180, render: (row: Api.Bills.Bill) => renderIdea(row) },
   { title: '总分类', key: 'category', width: 90 },
   { title: '一级分类', key: 'category1', width: 90 },
@@ -631,14 +646,16 @@ const columns = [
 // 横向滚动宽度 = 各列宽之和：scroll-x 必须 ≥ 该值，小于它会反向压缩列宽、把内容挤成两行
 const scrollX = columns.reduce((sum, col) => sum + (col.width as number), 0);
 
-/** 拉取剧本简称用于列表展示；失败不影响页面，只是回退成「剧本 #id」 */
+/** 拉取档位动作简称用于列表展示；失败不影响页面，只是回退成「动作 #id」 */
 async function loadPlanLabels() {
   const { data, error } = await fetchAllPlans();
   if (error || !data) return;
   const map: Record<number, string> = {};
-  const opts: { label: string; value: number }[] = [];
+  // 0 是「未关联」哨兵（不是合法 id）：无档位动作关联 = 不属于档位规则动作 = 随性交易。
+  // 放在选项第一位，因为这是这张表最需要被看见的一类。
+  const opts: { label: string; value: number }[] = [{ label: '未关联（随性交易）', value: 0 }];
   for (const p of data) {
-    map[p.id] = `${p.trade_symbol} ${p.b_s}${p.o_c || ''}`;
+    map[p.id] = `${p.underlying_symbol} ${p.tier_label}·${p.action_label}`;
     opts.push({ label: map[p.id], value: p.id });
   }
   planLabelMap.value = map;
@@ -690,14 +707,14 @@ onMounted(() => {
             @update:value="handleSearch"
           />
         </NFormItem>
-        <NFormItem label="剧本">
+        <NFormItem label="档位动作">
           <NSelect
             v-model:value="searchParams.plan_id"
             :options="planOptions"
             clearable
             filterable
             placeholder="全部"
-            style="width: 170px"
+            style="width: 200px"
             @update:value="handleSearch"
           />
         </NFormItem>

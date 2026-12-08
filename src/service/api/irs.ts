@@ -113,7 +113,7 @@ export interface UnderlyingMonitorDetail {
   um: Api.Irs.UnderlyingMonitor;
   /** 当前生效版（只有日期 + 备注，五档见 versions Tab 懒加载） */
   current_version: { effective_date: string; note: string | null } | null;
-  /** 剧本前 10 条（概览只读展示） */
+  /** 档位动作（概览只读展示） */
   plans_preview: Api.Irs.UnderlyingPlan[];
   /** 最新一版研究（概览决策卡） */
   latest_research: Api.Irs.UnderlyingResearch | null;
@@ -531,8 +531,8 @@ export function deleteUnderlyingReview(reviewId: number) {
   });
 }
 
-// ---------------------------------------------------------------- 计划委托
-/** 查询该标的的计划委托（含派生状态与有效触发价） */
+// ---------------------------------------------------------------- 档位动作
+/** 查询该标的的档位动作（含派生中文标签与当前档位价） */
 export function fetchUnderlyingPlans(id: number) {
   return request<Api.Irs.UnderlyingPlan[]>({
     url: `/api/v1/irs/underlying-monitors/${id}/plans`,
@@ -540,35 +540,26 @@ export function fetchUnderlyingPlans(id: number) {
   });
 }
 
-/** 剧本保存参数（按 seq upsert，同标的同 seq 覆盖） */
+/** 档位动作保存参数（按 (tier, action_type) 定位；组合须在后端白名单内） */
 export interface UnderlyingPlanSaveParams {
-  seq: number;
-  /** 实际下单合约代码（真实代码，不是"沪深300"这种） */
-  trade_symbol: string;
-  b_s: string;
-  o_c?: string | null;
-  trigger_op?: string;
-  /** 显式触发价；留空则回落到 trigger_ref 的当前档位值 */
-  trigger_price?: number | null;
-  /** 引用档位字段：pp_el / pp_l / pp_m / pp_h / pp_eh */
-  trigger_ref?: string | null;
-  trigger_price2?: number | null;
-  /** 每次执行手数（空=到价再定量） */
-  qty?: number | null;
-  reason?: string | null;
+  /** 档位：pp_el / pp_l / pp_m / pp_h / pp_eh */
+  tier: string;
+  /** 动作枚举（9 个，后端按档位白名单校验） */
+  action_type: string;
+  /** 软停用（保留归因：停用不删行） */
   is_cancelled?: boolean;
 }
 
-/** 保存一条计划（有效触发价 = trigger_price ?? 当前档位值，档位改版后计划自动跟随） */
+/** 保存一条档位动作（同标的同档同动作覆盖；非法组合后端返回 400） */
 export function saveUnderlyingPlan(id: number, params: UnderlyingPlanSaveParams) {
-  return request<{ status: string; action: string; seq: number }>({
+  return request<{ status: string; action: string; id: number; tier: string; action_type: string }>({
     url: `/api/v1/irs/underlying-monitors/${id}/plans`,
     method: 'put',
     data: params
   });
 }
 
-/** 轻量刷新：只拉当前标的剧本（不含详情抽屉的 10 合 1 大接口开销） */
+/** 轻量刷新：只拉当前标的档位动作（不含详情抽屉的 10 合 1 大接口开销） */
 export function fetchUnderlyingMonitorPlans(id: number) {
   return request<Api.Irs.UnderlyingPlan[]>({
     url: `/api/v1/irs/underlying-monitors/${id}/plans`,
@@ -576,21 +567,16 @@ export function fetchUnderlyingMonitorPlans(id: number) {
   });
 }
 
-/** 删除一条计划（按 seq） */
-export function deleteUnderlyingPlan(id: number, seq: number) {
+/** 删除一条档位动作（按 id；被笔记引用过的行删除会断归因，暂时不做请软停用） */
+export function deleteUnderlyingPlan(id: number, planId: number) {
   return request<{ status: string; message: string }>({
-    url: `/api/v1/irs/underlying-monitors/${id}/plans/${seq}`,
+    url: `/api/v1/irs/underlying-monitors/${id}/plans/${planId}`,
     method: 'delete'
   });
 }
 
-/** 无计划成交（成交早于该标的任何计划的建立时间——纪律的唯一可算证据） */
-export function fetchUnderlyingUnplanned(id: number) {
-  return request<{ items: UnderlyingTrade[]; count: number }>({
-    url: `/api/v1/irs/underlying-monitors/${id}/unplanned`,
-    method: 'get'
-  });
-}
+// 无计划成交接口已于 2026-12-08 删除：档位动作表是固定预案，create_time 是配置时间
+// 而非决策时间，「先斩后奏」判据退化（方案 v5 §6.2）。
 
 // ---------------------------------------------------------------- 逻辑 / 证伪
 /** 查询投资逻辑清单 */
@@ -632,7 +618,7 @@ export function deleteUnderlyingLogic(id: number, seq: number) {
 // irs_um_invalidate 表已随 DDL（scripts/ddl_drop_um_invalidate_20261127.py）删除。
 
 // ---------------------------------------------------------------- 横切
-/** 全量计划（跨标的），供归因表 plan_id → 剧本名/标的映射 */
+/** 全量档位动作（跨标的），供归因表 plan_id → 档位动作标签映射 */
 export function fetchAllPlans() {
   return request<Api.Irs.UnderlyingPlan[]>({
     url: '/api/v1/irs/plans',
