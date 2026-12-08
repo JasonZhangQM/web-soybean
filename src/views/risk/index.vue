@@ -266,7 +266,9 @@ const DOWNSIDE_BATCH: ReadonlySet<string> = new Set(['pp_el', 'pp_l', 'pp_m']);
  *   override——下方档位现价已跌破该档 ⇒ 零跌幅（不反弹）、上方档位已涨破 ⇒ 零涨幅，
  *   与后端 `_level_overrides` / `tier_shifts` 同式，保证「点压力表行 → 滑块 → 推演」
  *   与压力表该行数值完全一致；
- * - clear + 多次 set 都在同一个同步块内 ⇒ watch 只合并触发一次 debounce 计算。
+ * - clear + 多次 set 都在同一个同步块内 ⇒ watch 只合并触发一次；
+ * - 末尾 scheduleSim(true) 直达推演（离散点击，不值得等 400ms debounce），
+ *   watch 稍后触发的那次由 lastSimKey 快照挡掉，不会重复打请求。
  */
 function applyBatch(key: BatchKey) {
   overrides.clear();
@@ -286,6 +288,7 @@ function applyBatch(key: BatchKey) {
   activeBatch.value = key;
   // 压力表选中行是档位状态的唯一入口，这里只负责把两侧映射同步
   activeLevel.value = key === 'price' ? 'base' : BATCH_TO_LEVEL[key];
+  scheduleSim(false, true);
 }
 
 /** 点击压力表档位行 = 批量把全部标的假设价套到该档（联动，不做独立预览） */
@@ -319,6 +322,8 @@ const simLoading = ref(false);
 const simError = ref('');
 let simSeq = 0;
 let debounceTimer: number | undefined;
+/** 最近一次**已调度**的推演参数快照（overrides + ivMult），调度入口记录；失败清空放行同参重试 */
+let scheduledKey = '';
 
 // ---------------- ①②③ 区数据：风险看板静态卡 + 五档档位压力（2026-11-13） ----------------
 const board = ref<Api.Irs.RiskBoard | null>(null);
@@ -329,7 +334,8 @@ const levelsError = ref('');
 // ---------------- 待关联成交（T+3 纪律闸，2026-12-08） ----------------
 /**
  * 口径：2026-12-08 起「无关联 = 不属于档位规则动作 = 随性交易，需避免」。
- * 这个数字放在右栏最顶部，因为它回答的是「昨天有没有乱做」，不是推演结果。
+ * 位置在逐仓总表之后、保证金结构之前（2026-12-08 由右栏最顶部移来）：
+ * 它回答的是「前几天有没有乱做」，看完风险图景后收口检查纪律。
  *
  * 只统计 LINK_BASE_DATE 之后的成交：用户已明确**历史交易不补关联**，全量口径会恒返
  * 490 笔早已放弃的欠账，天天挂个红数字只会让人麻木。历史欠账单独报一个数，不告警。
@@ -434,6 +440,7 @@ async function runSim() {
       simError.value =
         (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? '推演计算失败';
       result.value = null;
+      scheduledKey = ''; // 失败放行同参重试（再点一次档位行可重新触发）
       return;
     }
     result.value = data;
@@ -449,19 +456,35 @@ async function runSim() {
  *   避免「新 IV 的到档值 + 旧 IV 的静态列」在同一行并排错配。
  */
 const refreshing = ref(false);
-watch([() => Array.from(overrides.entries()), ivMult], (cur, prev) => {
+function simKey(): string {
+  return JSON.stringify([Array.from(overrides.entries()), ivMult.value]);
+}
+
+/**
+ * 推演调度（2026-12-08 拆出原 watch 内联逻辑）：
+ * - 拖色带/滑块等连续操作走 400ms debounce 合并；
+ * - 批量套档（点压力表档位行）是离散动作，immediate 直达 runSim，省 400ms——
+ *   两张总表的到档列只等接口往返（实测 ~200ms），不再有 debounce 空窗。
+ */
+function scheduleSim(ivChanged = false, immediate = false) {
+  const key = simKey();
+  if (key === scheduledKey) return;
+  scheduledKey = key;
   window.clearTimeout(debounceTimer);
-  const ivChanged = Boolean(prev && cur[1] !== prev[1]);
-  debounceTimer = window.setTimeout(() => {
-    if (ivChanged) {
-      refreshing.value = true;
-      void Promise.all([loadBoard(), loadLevels(), runSim()]).finally(() => {
-        refreshing.value = false;
-      });
-    } else {
-      void runSim();
-    }
-  }, 400);
+  if (ivChanged) {
+    refreshing.value = true;
+    void Promise.all([loadBoard(), loadLevels(), runSim()]).finally(() => {
+      refreshing.value = false;
+    });
+  } else if (immediate) {
+    void runSim();
+  } else {
+    debounceTimer = window.setTimeout(() => void runSim(), 400);
+  }
+}
+
+watch([() => Array.from(overrides.entries()), ivMult], (cur, prev) => {
+  scheduleSim(Boolean(prev && cur[1] !== prev[1]));
 });
 
 onUnmounted(() => {
@@ -518,17 +541,16 @@ async function handleSyncMarketChain() {
   }
 }
 
-/** 当前假设档位名：两张总表到档组的表头注记（点压力表 → applyBatch → runSim 后自动跟上） */
-const contractLevelLabel = computed(() => {
-  if (activeBatch.value === null) return changedCount.value ? '自定义组合' : '现价';
+/**
+ * 假设档位名（2026-12-08 统一口径）：① 账户总表与 ③ 逐仓总表的分节栏共用同一个值。
+ * 严格按档位（点压力表行）→ 显示档位名；点「现价基准」→ 现价；
+ * 手动拖色带/滑块形成非严格组合 → 自定义组合；没改任何价 → 现价。
+ * activeLevel 与 activeBatch 在 applyBatch/setHypo/resetHypo 中同步维护，判 activeBatch 即可。
+ */
+const hypoTierLabel = computed(() => {
   if (activeBatch.value === 'price') return '现价';
+  if (activeBatch.value === null) return changedCount.value ? '自定义组合' : '现价';
   return levels.value?.level_labels[BATCH_TO_LEVEL[activeBatch.value]] ?? '现价';
-});
-
-/** ① 账户总表分节栏的「当前档位」：跟随压力表选中行（手动改价自动回现价，2026-11-16 用户定稿） */
-const activeLevelLabel = computed(() => {
-  if (activeLevel.value === 'base') return '现价';
-  return levels.value?.level_labels[activeLevel.value] ?? activeLevel.value;
 });
 
 function fmtPrice(v: number | null | undefined) {
@@ -722,32 +744,8 @@ const sortedItems = computed(() => {
         </NTooltip>
       </div>
 
-      <!-- 右栏：② 档位压力表 → ① 账户总表 → ③ 逐仓总表 → ④ 推演区（⓪ 组合快照 2026-11-15 整节删除） -->
+      <!-- 右栏：② 档位压力表 → ① 账户总表 → ③ 逐仓总表 → 待关联成交(T+3) → ④ 推演区 -->
       <div class="min-w-0 flex-1 overflow-y-auto">
-        <!--
-          待关联成交（T+3 纪律闸，2026-12-08）：无关联 = 不属于档位规则动作 = 随性交易。
-          放右栏最顶部而不是塞进推演区——它回答的是「前几天有没有乱做」，与压力推演无关。
-          数字为 0 也要占位：这一节存在本身就是提醒，不能因为没超标就藏起来。
-        -->
-        <SectionBar title="待关联成交(T+3)">
-          <NTag size="tiny" :bordered="false" :type="pendingLink.total ? 'warning' : 'success'">
-            {{ pendingLink.total ? `${pendingLink.total} 笔待补挂` : '全部已关联' }}
-          </NTag>
-          <span class="text-12px text-gray-400">
-            截止 {{ pendingLink.cutoff ?? '—' }} · 无关联 = 随性交易
-            <template v-if="pendingLink.history_total">
-              · 历史欠账 {{ pendingLink.history_total }} 笔（2026-12-08 前，不补）
-            </template>
-          </span>
-        </SectionBar>
-        <div class="mb-16px text-12px" :class="pendingLink.total ? 'text-orange-600' : 'text-gray-400'">
-          <template v-if="pendingLink.total">
-            有 {{ pendingLink.total }} 笔成交已过 3 个交易日仍无档位动作关联。到账单页按「档位动作 =
-            未关联（随性交易）」筛出，逐笔补挂；确有体系外操作就挂「非档位 · 移仓 / 逻辑止损」。
-          </template>
-          <template v-else>近 3 个交易日的成交已全部关联档位动作，没有游离在规则之外的交易。</template>
-        </div>
-
         <!--
           ② 档位压力表（2026-11-15 上移到右栏最前）：
           它是档位选择的唯一入口，先选档再看下面两张总表，操作路径更顺。
@@ -782,7 +780,7 @@ const sortedItems = computed(() => {
 
         <!-- ① 账户总表：13 列平铺一级表头；点击行切换视角，联动 ② ③ -->
         <SectionBar title="账户总表(点击行切换视角，空账户不列)">
-          <NTag size="tiny" :bordered="false" type="info">当前档位 {{ activeLevelLabel }}</NTag>
+          <NTag size="tiny" :bordered="false" type="info">假设档位 {{ hypoTierLabel }}</NTag>
           <span class="text-12px text-gray-400">静态列不随滑块变 · 到档列跟随左栏假设价</span>
           <!-- 列平铺后原分组父列消失，其「到档口径」说明改由分节栏问号承载 -->
           <NTooltip trigger="hover" style="max-width: 420px">
@@ -810,7 +808,7 @@ const sortedItems = computed(() => {
 
         <!-- ③ 逐仓总表：与 ①② 一样用 SectionBar 分节、不套卡片；静态组 board.positions + 到档组 sim.position_rows -->
         <SectionBar title="逐仓总表(按标的敞口聚拢，改价行高亮)">
-          <NTag size="tiny" :bordered="false" type="info">当前假设 {{ contractLevelLabel }}</NTag>
+          <NTag size="tiny" :bordered="false" type="info">假设档位 {{ hypoTierLabel }}</NTag>
           <span class="text-12px text-gray-400">静态组不随滑块变 · 到档组跟随左栏假设价 · 点击合约名跳期权行情</span>
           <template #actions>
             <NButton text type="primary" size="tiny" @click="showSymbolsDrawer = true">持仓汇总</NButton>
@@ -821,12 +819,35 @@ const sortedItems = computed(() => {
           :board="board"
           :account="query.account"
           :sim="result"
-          :level-label="contractLevelLabel"
+          :level-label="hypoTierLabel"
           class="mb-16px"
         />
         <NEmpty v-else description="逐仓总表数据准备中…" class="mb-16px" />
 
         <!-- ④ 推演区（保证金结构 / 组合推演 / 改价小结）；⓪ 组合快照 2026-11-15 已整节删除 -->
+        <!--
+          待关联成交（T+3 纪律闸，2026-12-08）：无关联 = 不属于档位规则动作 = 随性交易。
+          2026-12-08 从右栏最顶部移到保证金结构前面——纪律提醒放在看板尾部收口。
+          数字为 0 也要占位：这一节存在本身就是提醒，不能因为没超标就藏起来。
+        -->
+        <SectionBar title="待关联成交(T+3)">
+          <NTag size="tiny" :bordered="false" :type="pendingLink.total ? 'warning' : 'success'">
+            {{ pendingLink.total ? `${pendingLink.total} 笔待补挂` : '全部已关联' }}
+          </NTag>
+          <span class="text-12px text-gray-400">
+            截止 {{ pendingLink.cutoff ?? '—' }} · 无关联 = 随性交易
+            <template v-if="pendingLink.history_total">
+              · 历史欠账 {{ pendingLink.history_total }} 笔（2026-12-08 前，不补）
+            </template>
+          </span>
+        </SectionBar>
+        <div class="mb-16px text-12px" :class="pendingLink.total ? 'text-orange-600' : 'text-gray-400'">
+          <template v-if="pendingLink.total">
+            有 {{ pendingLink.total }} 笔成交已过 3 个交易日仍无档位动作关联。到账单页按「档位动作 =
+            未关联（随性交易）」筛出，逐笔补挂；确有体系外操作就挂「非档位 · 移仓 / 逻辑止损」。
+          </template>
+          <template v-else>近 3 个交易日的成交已全部关联档位动作，没有游离在规则之外的交易。</template>
+        </div>
         <NEmpty v-if="simError" :description="simError" class="mt-24px" />
         <template v-else-if="result">
           <SectionBar title="保证金结构(现价基准)">

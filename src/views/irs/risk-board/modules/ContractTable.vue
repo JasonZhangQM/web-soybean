@@ -298,7 +298,7 @@ function rowProps(r: MergedPosition) {
   <div>
     <!--
  <div class="mb-6px text-11px text-gray-400">
-      共 {{ rows.length }} 仓 · 当前假设：{{ levelLabel || '现价' }}（点击档位压力表切换）。
+      共 {{ rows.length }} 仓 · 假设档位：{{ levelLabel || '现价' }}（点击档位压力表切换）。
       静态组取风险看板（不随滑块变）、到档组取当前推演（每次改价重算），两组保证金时点不同，不可相加对账；
       「无上限」为数学上界，非风险预算。
     </div> 
