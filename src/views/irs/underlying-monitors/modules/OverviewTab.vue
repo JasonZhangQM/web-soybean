@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 概览 Tab：决策卡 + 档位摘要 + 档位动作摘要 + 归属合约（分页）
+ * 概览 Tab：决策卡 + 档位摘要 + 归属合约（分页）
  *
  * 数据全部来自瘦身版 `GET /underlying-monitors/{id}/detail`（概览最小集）。
  * 各 Tab 明细走懒加载接口（versions/research/logic/plans/groups）。
@@ -43,9 +43,6 @@ const reviewOverdue = computed(() => {
   const d = latestResearch.value?.next_review;
   return !!d && d < today;
 });
-
-/** 生效档位动作数量 */
-const activePlanCount = computed(() => props.detail.plans_active_count);
 
 // ---- 对应交易代码：服务端分页（10 条/页，id 倒序）+ 分类精确 / 合约模糊 ----
 const groups = ref<UnderlyingGroup[]>([]);
@@ -131,9 +128,6 @@ const budgetTag = computed(() => {
   return { type: 'default' as const, text: '不判' };
 });
 
-/** 概览只展示生效的档位动作（软停用的留给「档位动作与成交」Tab 看全量） */
-const activePlans = computed(() => props.detail.plans_preview.filter(p => !p.is_cancelled));
-
 // ---- 投资逻辑（只读）：懒加载全量条目，编辑入口在「研究与复盘」Tab ----
 const logicList = ref<Api.Irs.UnderlyingLogic[]>([]);
 
@@ -193,29 +187,6 @@ function gotoGroupSymbols() {
   // 纯跳转：不带 query，合约页保持它自己的默认筛选
   router.push({ name: 'bills_group-symbols' });
 }
-
-/**
- * 概览「档位 → 动作」两列 —— 只读摘要。
- *
- * 全量（含软停用与空档占位）在「档位动作与成交」Tab，这里只展示生效动作。
- */
-const planColumns = [
-  {
-    title: '档位',
-    key: 'tier',
-    width: 120,
-    render: (p: Api.Irs.UnderlyingPlan) =>
-      h('span', [
-        p.tier_label,
-        p.tier_price != null ? h('span', { class: 'ml-6px text-12px text-gray-400' }, fmtNum(p.tier_price)) : null
-      ])
-  },
-  {
-    title: '动作',
-    key: 'action',
-    render: (p: Api.Irs.UnderlyingPlan) => p.action_label
-  }
-];
 
 const groupColumns = [
   { title: '分类', key: 'category', width: 80 },
@@ -449,22 +420,6 @@ const levelColumns = LEVEL_META.map(m => ({
         <NButton size="tiny" text @click="router.push({ name: 'risk' })">去风险总览</NButton>
       </template>
     </SectionBar>
-
-    <!-- 剧本计数 -->
-    <SectionBar :title="`档位动作(${activePlanCount})`">
-      <template #actions>
-        <NButton size="tiny" text @click="emit('goto', 'plan')">去档位动作与成交 Tab</NButton>
-      </template>
-    </SectionBar>
-
-    <!-- 档位动作（只读「档位 → 动作」两列）：只展示生效动作，全量在「档位动作与成交」Tab -->
-    <UnderlyingDataTable
-      v-if="activePlans.length"
-      :columns="planColumns"
-      :data="activePlans"
-      :page-size="0"
-      class="mb-8px"
-    />
 
     <!-- 对应交易代码（只读）：映射的编辑入口在合约页，这里只展示 -->
     <SectionBar title="对应交易代码">
