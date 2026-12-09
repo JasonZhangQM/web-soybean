@@ -148,7 +148,8 @@ const logicColumns = [
     title: '投资逻辑',
     key: 'content',
     width: 800,
-    ellipsis: { tooltip: true },
+    // 省略 + hover 全文弹窗；宽度限制与 /risk 页「到档口径说明 ?」弹窗一致（420px）
+    ellipsis: { tooltip: { maxWidth: 420 } },
     render: (r: Api.Irs.UnderlyingLogic) => r.content
   },
   {
@@ -168,7 +169,7 @@ const logicColumns = [
     title: '证据',
     key: 'evidence',
     width: 110,
-    ellipsis: { tooltip: true },
+    ellipsis: { tooltip: { maxWidth: 420 } },
     render: (r: Api.Irs.UnderlyingLogic) => r.evidence || '-'
   },
   {

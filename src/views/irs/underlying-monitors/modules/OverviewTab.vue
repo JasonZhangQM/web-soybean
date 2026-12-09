@@ -55,7 +55,6 @@ const categoryOptions = computed(() => {
   const set = new Set(groups.value.map(g => g.category));
   return [...set].sort().map(c => ({ label: c, value: c }));
 });
-const hasGroupFilter = computed(() => categoryFilter.value != null || !!symbolFilter.value.trim());
 
 async function loadGroups(targetPage = groupPage.value) {
   const { data, error } = await fetchUnderlyingGroups(props.detail.um.id, {
@@ -462,17 +461,6 @@ const levelColumns = LEVEL_META.map(m => ({
         @update:page="handleGroupPageChange"
         @update:page-size="handleGroupPageSizeChange"
       />
-    </div>
-    <NEmpty
-      v-if="!groups.length"
-      size="small"
-      :description="hasGroupFilter ? '没有符合筛选条件的合约行' : '还没有任何合约行归属到这个标的'"
-      class="my-8px"
-    />
-    <div v-if="!groups.length && !hasGroupFilter" class="mt-8px text-12px text-gray-400">
-      到
-      <NButton text size="tiny" @click="gotoGroupSymbols">合约页</NButton>
-      把对应合约行的「归属标的」选上。
     </div>
   </div>
 </template>
