@@ -75,6 +75,8 @@ interface UnderlyingMonitorUpdateParams {
   y_low?: number | null;
   /** 最新价（可选，不传表示不修改） */
   price?: number | null;
+  /** 目标合约敞口占总体风险敞口比例（显式携带才更新；显式 null = 清空未设定） */
+  target_exposure_pct?: number | null;
 }
 
 /** 修改标的监测记录 */
@@ -634,28 +636,28 @@ export function fetchUnderlyingLogicStates(id: number) {
   });
 }
 
-/** 全部标的的目标仓位（决策层） */
-export function fetchUnderlyingTargets() {
-  return request<Api.Irs.UnderlyingTarget[]>({
-    url: '/api/v1/irs/targets',
+/** 总体风险敞口设置（单行；无行时返回 id=0 的空配置） */
+export function fetchRiskConfig() {
+  return request<Api.Irs.UmRiskConfig>({
+    url: '/api/v1/irs/risk-config',
     method: 'get'
   });
 }
 
-/** 保存目标仓位（按 symbol upsert，target_pct=null 表示未设定） */
-export function saveUnderlyingTarget(symbol: string, targetPct: number | null, note?: string | null) {
-  return request<{ status: string; action: string; id: number }>({
-    url: '/api/v1/irs/targets',
+/** 保存总体风险敞口（total_risk_exposure=null 表示清空未设置） */
+export function saveRiskConfig(totalRiskExposure: number | null, note?: string | null) {
+  return request<Api.Irs.UmRiskConfig>({
+    url: '/api/v1/irs/risk-config',
     method: 'put',
-    data: { symbol, target_pct: targetPct, note }
+    data: { total_risk_exposure: totalRiskExposure, note }
   });
 }
 
-/** 删除一个标的的目标仓位 */
-export function deleteUnderlyingTarget(symbol: string) {
-  return request<{ status: string; message: string }>({
-    url: `/api/v1/irs/targets/${symbol}`,
-    method: 'delete'
+/** 敞口监测：总额监测 + 标的明细 + 配置软校验 */
+export function fetchExposureMonitor() {
+  return request<Api.Irs.ExposureMonitor>({
+    url: '/api/v1/irs/targets/exposure-monitor',
+    method: 'get'
   });
 }
 

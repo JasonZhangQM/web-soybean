@@ -99,6 +99,8 @@ declare namespace Api {
       pv_h_y: number | null;
       /** 极高(y%) */
       pv_eh_y: number | null;
+      /** 目标合约敞口占总体风险敞口比例（%；null=未设定；编辑走 PUT underlying-monitors 显式携带语义） */
+      target_exposure_pct: number | null;
       /** 派生：当前所处档位区间（带语义：极低~低 / 低~中 …，左闭右开） */
       zone: string | null;
       /** 派生：当前档位对应 PE 分位（pct_10y，仅指数标的有效，其余 null） */
@@ -258,12 +260,51 @@ declare namespace Api {
       note: string | null;
     }
 
-    /** 标的级目标仓位（决策层，占总资产比例 %） */
-    interface UnderlyingTarget {
+    /** 总体风险敞口设置（单行，决策层） */
+    interface UmRiskConfig {
       id: number;
-      symbol: string;
-      target_pct: number | null;
+      /** 总体风险敞口（金额，人工设置；null=未设置） */
+      total_risk_exposure: number | null;
       note: string | null;
+    }
+
+    /** 敞口监测单标的行 */
+    interface ExposureMonitorItem {
+      /** 标的代码（COALESCE(underlying_symbol, symbol)） */
+      symbol: string;
+      /** 标的名称（不在标的监测表时为 null） */
+      name: string | null;
+      /** 对应 irs_underlying_monitor.id（null=未建标的档案，目标比例不可编辑） */
+      monitor_id: number | null;
+      /** 当前合约敞口合计（与标的列表「风险敞口」列同源） */
+      current_exposure: number | null;
+      /** 当前占比 = 当前敞口 ÷ 总体风险敞口（%） */
+      current_pct: number | null;
+      /** 目标占比（irs_underlying_monitor.target_exposure_pct） */
+      target_pct: number | null;
+      /** 偏差 = 当前占比 − 目标占比（%） */
+      drift_pct: number | null;
+      /** over=超限 / normal=正常 / no_target=未设目标 / no_config=总体敞口未设置 */
+      status: 'over' | 'normal' | 'no_target' | 'no_config';
+    }
+
+    /** 敞口监测响应：总额监测 + 标的明细 + 配置软校验 */
+    interface ExposureMonitor {
+      /** 总体风险敞口设置值（null=未设置） */
+      total_risk_exposure: number | null;
+      /** 当前敞口总额（GroupAcc '合计' 行直取；null=合计行缺失） */
+      current_exposure: number | null;
+      /** 使用率 = 当前总额 ÷ 总体敞口（%） */
+      usage_pct: number | null;
+      /** Σ各标的当前敞口 */
+      items_exposure_sum: number | null;
+      /** 差额 = 当前总额 − Σ标的敞口（流水行/平仓行等口径差额） */
+      diff_exposure: number | null;
+      /** Σ目标比例（%） */
+      targets_sum_pct: number | null;
+      /** Σ目标比例 > 100% 软提示 */
+      targets_sum_over: boolean;
+      items: ExposureMonitorItem[];
     }
 
     /** 最新分位表单标的行（GET /irs/um-percentile/stats） */
