@@ -17,28 +17,28 @@ export const TIER_ORDER = ['pp_el', 'pp_l', 'pp_m', 'pp_h', 'pp_eh'] as const;
  *  否则一次换月会被记成平一次 + 开一次。 */
 export const OFF_TIER = 'off';
 
-/** 档位中文标签 */
+/** 档位中文标签（2026-12-10 用户定稿：极低/极高/无档） */
 export const TIER_LABELS: Record<string, string> = {
-  pp_el: '极低档',
+  pp_el: '极低',
   pp_l: '低档',
   pp_m: '中档',
   pp_h: '高档',
-  pp_eh: '极高档',
-  off: '非档位'
+  pp_eh: '极高',
+  off: '无档'
 };
 
-/** 动作中文标签（与后端 ACTION_LABELS 同源；hold 已删——持仓不动没有可执行交易） */
+/** 动作中文标签（与后端 ACTION_LABELS 同源，2026-12-10 缩短：加仓/建仓/止损/增利） */
 export const ACTION_LABELS: Record<string, string> = {
-  add_position: '主动加仓',
+  add_position: '加仓',
   buy_call: '买认购',
-  sell_put: '卖出认沽',
-  build_base: '建基础仓',
+  sell_put: '卖认沽',
+  build_base: '建仓',
   trim: '减仓',
-  sell_call: '卖出认购',
+  sell_call: '卖认购',
   close: '平仓',
   buy_put: '买认沽',
-  stop_loss: '逻辑止损',
-  hold_income: '持仓增利'
+  stop_loss: '止损',
+  hold_income: '增利'
 };
 
 /** 各档位允许的动作（白名单，与后端 TIER_ACTIONS 同源） */

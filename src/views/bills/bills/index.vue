@@ -19,6 +19,13 @@ import BillNotePanel from './modules/BillNotePanel.vue';
 
 defineOptions({ name: 'BillsListPage' });
 
+/**
+ * 独立页面记忆槽的 key（2026-12-10）：仅当本组件被嵌进别的页面（如 /risk 的底部抽屉）时传入，
+ * 避免与宿主页的 usePageState 共用 route.name 槽互相覆盖筛选条件 / 分页。
+ * 不传（独立路由页）时行为完全不变，仍按 route.name 记忆。
+ */
+const props = defineProps<{ stateKey?: string }>();
+
 const router = useRouter();
 const billsStore = useBillsStore();
 // 代码远程搜索（NAutoComplete，防抖 300ms）
@@ -51,8 +58,8 @@ const searchParams = reactive<{
   underlying_symbol?: string | null;
   plan_id?: number | null;
 }>({});
-// 会话记忆：切回本页时恢复筛选条件与页码
-usePageState({ searchParams, pagination });
+// 会话记忆：切回本页时恢复筛选条件与页码；嵌入抽屉时用独立 key 隔离
+usePageState({ searchParams, pagination, key: props.stateKey });
 
 // 类别/账户下拉选项（从全局 store 获取）
 const categoryOptions = computed(() => billsStore.getCategoryOptions());
@@ -148,6 +155,8 @@ const notePanelRef = ref<InstanceType<typeof BillNotePanel> | null>(null);
 /** 剧本 id → 简称（前端聚合，bills 不跨模块查 irs 表；未加载到时回退「剧本 #id」） */
 const planLabelMap = ref<Record<number, string>>({});
 const planOptions = ref<{ label: string; value: number }[]>([]);
+/** 全量剧本原始列表：供「记一笔」按成交归属标的过滤出本标的的档位动作 */
+const allPlans = ref<Api.Irs.UnderlyingPlan[]>([]);
 const submitLoading = ref(false);
 const deleteLoading = ref(false);
 const formRef = ref();
@@ -646,16 +655,18 @@ const columns = [
 // 横向滚动宽度 = 各列宽之和：scroll-x 必须 ≥ 该值，小于它会反向压缩列宽、把内容挤成两行
 const scrollX = columns.reduce((sum, col) => sum + (col.width as number), 0);
 
-/** 拉取档位动作简称用于列表展示；失败不影响页面，只是回退成「动作 #id」 */
+/** 拉取档位动作简称用于列表展示；失败不影响页面，只是回退成「动作 #id」。
+ *  档位动作 2026-12-10 起为全局预案（无标的前缀），同一份列表也供「记一笔」下拉复用。 */
 async function loadPlanLabels() {
   const { data, error } = await fetchAllPlans();
   if (error || !data) return;
+  allPlans.value = data;
   const map: Record<number, string> = {};
   // 0 是「未关联」哨兵（不是合法 id）：无档位动作关联 = 不属于档位规则动作 = 随性交易。
   // 放在选项第一位，因为这是这张表最需要被看见的一类。
   const opts: { label: string; value: number }[] = [{ label: '未关联（随性交易）', value: 0 }];
   for (const p of data) {
-    map[p.id] = `${p.underlying_symbol} ${p.tier_label}·${p.action_label}`;
+    map[p.id] = `${p.tier_label}·${p.action_label}`;
     opts.push({ label: map[p.id], value: p.id });
   }
   planLabelMap.value = map;
@@ -907,6 +918,8 @@ onMounted(() => {
         :key="`note-${noteRow?.id ?? 0}`"
         :bill-id="noteRow?.id ?? null"
         :trade-time="noteRow?.trade_time ?? null"
+        :category="noteRow?.category ?? null"
+        :plans="allPlans"
       />
       <template #footer>
         <NSpace justify="end">

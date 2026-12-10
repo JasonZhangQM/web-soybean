@@ -2,12 +2,13 @@
 /**
  * 档位动作与成交 Tab
  *
- * 档位动作（2026-12-08 改造，方案 v5）：固定五档矩阵，(标的, 档位, 动作) 三元组。
+ * 档位动作（2026-12-10 去标的化）：固定五档矩阵，全局预案 (档位, 动作) 二元组、所有标的共用。
  * 1. **封闭枚举**：每档只允许白名单内的 1-2 个动作，行内只选动作类型，没有触发价/合约/手数——
  *    执行细节在账单里，档位改版后动作自动跟随，不存在「档位改了、动作没跟」的裂缝。
  * 2. **空档必须显示**：「这一档我什么都没打算做」是决策，占位灰行不过滤。
- * 3. 成交行的「想法」来自 `bills_bill_note`，一行 = 一笔成交（后端已压掉 1:N）；
- *    plan_id 关联即归因——笔记通过它 JOIN 到「标的·档位·动作」中文标签。
+ * 3. **改一处即全部生效**：本矩阵是全局预案，登记/停用/删除影响所有标的，不再按标的各配一份。
+ * 4. 成交行的「想法」来自 `bills_bill_note`，一行 = 一笔成交（后端已压掉 1:N）；
+ *    plan_id 关联即归因——笔记通过它 JOIN 到「档位·动作」中文标签。
  */
 import { ref, computed, h, onMounted, watch } from 'vue';
 import { NButton, NDropdown, NTag, NTooltip } from 'naive-ui';
@@ -407,13 +408,13 @@ async function handleNoteSave() {
   <div>
     <SectionBar :title="`档位动作(${plans.filter(p => !p.is_cancelled).length})`">
       <span class="text-12px text-gray-400">
-        固定五档预案，档位改版后动作自动跟随；空档 = 这档什么都不做，也是决策，不过滤
+        全标的共用预案：改一处即全部生效 · 档位改版后动作自动跟随 · 空档 = 这档什么都不做，也是决策
       </span>
     </SectionBar>
     <!--
       五档矩阵：极高在顶、极低在底；当前档整行高亮。
       动作列 = 该档白名单内的全部动作：已配置显示实心 tag（点弹出 停用/删除），
-      未配置显示虚线「+ 动作名」占位（点击即登记），停用的灰显并注「已停用」。
+      未配置显示虚线「+ 动作名」占位（点击即登记，全标的生效），停用的灰显并注「已停用」。
     -->
     <table class="mb-12px w-full border-collapse text-13px">
       <thead>
@@ -598,6 +599,7 @@ async function handleNoteSave() {
         :key="`note-${noteTrade?.id ?? 0}`"
         :bill-id="noteTrade?.id ?? null"
         :trade-time="noteTrade?.trade_time ?? null"
+        :category="noteTrade?.category ?? null"
         :plans="plans"
       />
       <template #footer>

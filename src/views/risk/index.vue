@@ -31,8 +31,9 @@
  * 无五档版本的标的才在卡片 footer 保留一个降级 NSlider，否则这类标的无法设假设价。
  * IV / 行情变化时三路一起重算、全部就绪后才刷新两张总表，避免静态列与到档列错配。
  *
- * 底部抽屉（2026-11-19）：顶栏「期权监测」「贴水监测」+ ①③ 分节栏「账户汇总」「持仓汇总」
- * 共四个入口，分别复用对应源页面组件到 placement=bottom 抽屉，按需挂载、独立 stateKey 隔离；
+ * 底部抽屉（2026-11-19）：顶栏「账单汇总」「交易明细」「期权监测」「贴水监测」
+ * + ①③ 分节栏「账户汇总」「持仓汇总」共六个入口，分别复用对应源页面组件到
+ * placement=bottom 抽屉，按需挂载、独立 stateKey 隔离；
  * 「保持一致」靠复用整页而非复制列 / 筛选逻辑，零漂移。
  */
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
@@ -72,6 +73,9 @@ import DiscountsMonitorPage from '@/views/irs/discounts-monitor/index.vue';
 /** 账户汇总 / 持仓汇总：同样改为底部抽屉复用账单两页（2026-11-19） */
 import GroupAccsPage from '@/views/bills/group-accs/index.vue';
 import GroupSymbolsPage from '@/views/bills/group-symbols/index.vue';
+/** 账单汇总 / 交易明细：同样改为底部抽屉复用账单两页（2026-12-10） */
+import BillsGroupPage from '@/views/bills/group/index.vue';
+import BillsListPage from '@/views/bills/bills/index.vue';
 /** 顶栏行情新鲜度 + ① 到档口径说明：都来自 risk-board/utils，避免文案另写一份 */
 import { ACCOUNT_AT_NOTES, fmtMoneyShort, staleLabel, staleLevel } from '@/views/irs/risk-board/modules/utils';
 
@@ -126,6 +130,9 @@ const showDiscountsDrawer = ref(false);
 /** 账户汇总 / 持仓汇总抽屉：由 ① 账户总表 / ③ 逐仓总表分节栏的原跳转链接改来 */
 const showAccsDrawer = ref(false);
 const showSymbolsDrawer = ref(false);
+/** 账单汇总 / 交易明细抽屉：顶栏入口（2026-12-10，按钮放在「期权监测」前面） */
+const showBillsGroupDrawer = ref(false);
+const showBillsDrawer = ref(false);
 
 // ---------------- 标的档案抽屉（2026-11-13：跳页改为页内弹窗） ----------------
 /**
@@ -656,7 +663,15 @@ const sortedItems = computed(() => {
       </div>
       <!-- 右侧只留行情相关操作；档位选择统一交给 ② 压力表，避免同一动作两个入口 -->
       <div class="ml-auto flex items-center gap-6px">
-        <!-- 底部数据抽屉入口：期权 T 型报价 / 贴水监测，复用源页面，筛选项与数据完全一致 -->
+        <!-- 底部数据抽屉入口：账单汇总 / 交易明细 / 期权 T 型报价 / 贴水监测，复用源页面，筛选项与数据完全一致 -->
+        <NButton size="tiny" @click="showBillsGroupDrawer = true">
+          <template #icon><SvgIcon icon="mdi:clipboard-text-outline" /></template>
+          账单汇总
+        </NButton>
+        <NButton size="tiny" @click="showBillsDrawer = true">
+          <template #icon><SvgIcon icon="mdi:format-list-bulleted" /></template>
+          交易明细
+        </NButton>
         <NButton size="tiny" @click="showOptionQuoteDrawer = true">
           <template #icon><SvgIcon icon="mdi:table" /></template>
           期权监测
@@ -844,7 +859,7 @@ const sortedItems = computed(() => {
         <div class="mb-16px text-12px" :class="pendingLink.total ? 'text-orange-600' : 'text-gray-400'">
           <template v-if="pendingLink.total">
             有 {{ pendingLink.total }} 笔成交已过 3 个交易日仍无档位动作关联。到账单页按「档位动作 =
-            未关联（随性交易）」筛出，逐笔补挂；确有体系外操作就挂「非档位 · 移仓 / 逻辑止损」。
+            未关联（随性交易）」筛出，逐笔补挂；确有体系外操作就挂「无档 · 止损 / 增利」。
           </template>
           <template v-else>近 3 个交易日的成交已全部关联档位动作，没有游离在规则之外的交易。</template>
         </div>
@@ -1011,7 +1026,7 @@ const sortedItems = computed(() => {
     <NDrawer v-model:show="showOptionQuoteDrawer" placement="bottom" height="65vh" :mask-closable="true">
       <NDrawerContent class="monitor-drawer" closable :native-scrollbar="false">
         <template #header>
-          <RouterLink to="/irs/option-quote" class="hover:underline">期权监测·T 型报价</RouterLink>
+          <RouterLink to="/bds/market-data/option-market" class="hover:underline">期权监测·T 型报价</RouterLink>
         </template>
         <OptionQuotePage v-if="showOptionQuoteDrawer" state-key="risk_drawer_option_quote" />
       </NDrawerContent>
@@ -1038,6 +1053,22 @@ const sortedItems = computed(() => {
           <RouterLink to="/bills/group-symbols" class="hover:underline">持仓汇总</RouterLink>
         </template>
         <GroupSymbolsPage v-if="showSymbolsDrawer" state-key="risk_drawer_group_symbols" />
+      </NDrawerContent>
+    </NDrawer>
+    <NDrawer v-model:show="showBillsGroupDrawer" placement="bottom" height="65vh" :mask-closable="true">
+      <NDrawerContent class="monitor-drawer" closable :native-scrollbar="false">
+        <template #header>
+          <RouterLink to="/bills/group" class="hover:underline">账单汇总</RouterLink>
+        </template>
+        <BillsGroupPage v-if="showBillsGroupDrawer" state-key="risk_drawer_bills_group" />
+      </NDrawerContent>
+    </NDrawer>
+    <NDrawer v-model:show="showBillsDrawer" placement="bottom" height="65vh" :mask-closable="true">
+      <NDrawerContent class="monitor-drawer" closable :native-scrollbar="false">
+        <template #header>
+          <RouterLink to="/bills/bills" class="hover:underline">交易明细</RouterLink>
+        </template>
+        <BillsListPage v-if="showBillsDrawer" state-key="risk_drawer_bills" />
       </NDrawerContent>
     </NDrawer>
   </div>

@@ -370,7 +370,7 @@ async function loadLogicStates() {
   if (data) logicStates.value = data;
 }
 
-/** 剧本盈亏归因：plan_id → 档位动作标签靠 /irs/plans 映射（未归因残差后端按本标的收窄） */
+/** 剧本盈亏归因：plan_id → 档位动作标签靠 /irs/plans 映射（标的过滤已在 bills 端点按成交归属做） */
 async function loadAttribution() {
   attributionLoading.value = true;
   try {
@@ -390,16 +390,15 @@ const planMap = computed(() => {
 
 type AttributionRow = Api.Bills.AttributionPlan & { plan_label: string };
 
-/** 归因行：把裸 plan_id 补成「档位·动作」可读名；后端按 plan_id 全局聚合，
- *  这里只保留本标的的动作行（2026-12-08 起 bills 侧不再按 irs_um_plan 过滤） */
+/** 归因行：把裸 plan_id 补成「档位·动作」可读名。
+ *  档位动作 2026-12-10 起为全局预案，plan_id 不再携带标的信息——
+ *  本标的的过滤由 bills 端点按成交归属（bills_group_symbol.underlying_symbol）完成。 */
 const attributionRows = computed<AttributionRow[]>(() => {
   if (!attribution.value) return [];
-  return attribution.value.items
-    .filter(it => planMap.value.has(it.plan_id))
-    .map(it => {
-      const p = planMap.value.get(it.plan_id);
-      return { plan_label: p ? `${p.tier_label}·${p.action_label}` : `#${it.plan_id}`, ...it };
-    });
+  return attribution.value.items.map(it => {
+    const p = planMap.value.get(it.plan_id);
+    return { plan_label: p ? `${p.tier_label}·${p.action_label}` : `#${it.plan_id}`, ...it };
+  });
 });
 
 /** 正负号格式化盈亏；null 显示 — */
@@ -516,7 +515,7 @@ onMounted(() => {
     </div>
 
     <SectionBar title="剧本盈亏归因">
-      <span class="text-12px text-gray-400">只统计本标的的剧本（underlying_symbol 过滤）；未归因成交显式标注</span>
+      <span class="text-12px text-gray-400">只统计本标的的成交（按归属标的过滤）；未归因成交显式标注</span>
     </SectionBar>
     <NSpin :show="attributionLoading">
       <UnderlyingDataTable

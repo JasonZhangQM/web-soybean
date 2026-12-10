@@ -305,17 +305,6 @@ const columns = [
     }
   },
   {
-    // 剧本：生效剧本数。> 0 用橙色，提示"这里有等你动手的事"
-    title: '剧本',
-    key: 'plan',
-    width: 100,
-    render: (row: Api.Irs.UnderlyingMonitor) => {
-      const active = row.plan_active ?? 0;
-      if (!active) return h('span', { class: 'text-gray-300' }, '-');
-      return h(NTag, { size: 'tiny', bordered: false, type: 'warning' }, { default: () => `剧本 ${active}` });
-    }
-  },
-  {
     // 复核：到期标红。这是档案"该更新了"的唯一提醒
     title: '复核',
     key: 'next_review',

@@ -117,8 +117,6 @@ declare namespace Api {
       research_conclusion: string | null;
       /** 派生：下次复核日 */
       next_review: string | null;
-      /** 派生：生效剧本数（未暂停的数量） */
-      plan_active: number | null;
       /**
        * 派生：标的项下持仓风险敞口合计（bills_group_symbol 按归属汇总 SUM(risk_exposure)）。
        * 与标的推演 subject_exposure 同源；null = 未设置，列表显示 '-' 且排最后。
@@ -195,23 +193,19 @@ declare namespace Api {
       update_time: string;
     }
 
-    /** 档位动作（对应 UnderlyingPlanOut；2026-12-08 改造：剧本 → (标的,档位,动作) 三元组） */
+    /** 档位动作（对应 UnderlyingPlanOut；2026-12-10 去标的化：全局预案 (档位,动作) 二元组，所有标的共用） */
     interface UnderlyingPlan {
       id: number;
-      /** 归属标的（irs_underlying_monitor.symbol） */
-      underlying_symbol: string;
       /** 档位：pp_el / pp_l / pp_m / pp_h / pp_eh */
       tier: string;
       /** 动作枚举（9 个，后端白名单校验） */
       action_type: string;
       /** 软停用（保留归因：停用不删行） */
       is_cancelled: boolean;
-      /** 派生：档位中文标签（极低档…） */
+      /** 派生：档位中文标签（极低/低档/中档/高档/极高/无档） */
       tier_label: string;
-      /** 派生：动作中文标签（卖出认沽…） */
+      /** 派生：动作中文标签（卖认沽…） */
       action_label: string;
-      /** 派生：当前生效档位价（档位改版后自动跟随） */
-      tier_price: number | null;
       create_time: string;
       update_time: string;
     }

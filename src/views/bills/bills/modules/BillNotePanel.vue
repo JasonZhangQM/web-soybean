@@ -19,10 +19,9 @@ import { fetchBillNotes, saveBillNote, fetchAllPlans } from '@/service/api';
 
 defineOptions({ name: 'BillNotePanel' });
 
-/** 剧本下拉的数据形态：2026-12-08 改造后 = (标的, 档位, 动作) 三元组 + 派生中文标签 */
+/** 档位动作下拉的数据形态：2026-12-10 去标的化后 = (档位, 动作) 全局二元组 + 派生中文标签 */
 type PlanLite = {
   id: number;
-  underlying_symbol: string;
   tier: string;
   action_type: string;
   is_cancelled?: boolean;
@@ -35,9 +34,11 @@ const props = defineProps<{
   billId: number | null;
   /** 成交时间（yyyy-MM-dd HH:mm:ss），用于判断笔记是不是事后补写 */
   tradeTime?: string | null;
+  /** 账单总分类（期权交易/证券交易/期货交易…），用于按类别过滤可关联的档位动作 */
+  category?: string | null;
   /**
-   * 可关联的剧本。传入时只用这份（标的页只允许选本标的的剧本）；
-   * 不传则回落到全量剧本列表（账单页跨标的记账）。
+   * 可关联的档位动作（全局预案，所有标的同一套）。宿主页已拉过时传入，避免重复请求；
+   * 不传则本面板自行拉全量。
    */
   plans?: PlanLite[];
 }>();
@@ -66,14 +67,24 @@ const hasDirty = computed(() => {
   );
 });
 
-/** 下拉选项：传入 plans 时只映射这份，保证不跨标的 */
+/**
+ * 期权相关动作（2026-12-10 用户裁定）：买认购/卖出认沽/卖出认购/买认沽 + 持仓增利。
+ * 「记一笔」下拉按账单总分类过滤——期权交易只列这份，其他交易剔除这份。
+ */
+const OPTION_ACTIONS = new Set(['buy_call', 'sell_put', 'sell_call', 'buy_put', 'hold_income']);
+
+/** 按账单总分类过滤档位动作：类别以「期权」开头 = 期权交易 */
+function filterByCategory(list: PlanLite[]): PlanLite[] {
+  const isOption = Boolean(props.category?.startsWith('期权'));
+  return list.filter(p => !p.is_cancelled && OPTION_ACTIONS.has(p.action_type) === isOption);
+}
+
+/** 下拉选项：传入 plans 时只映射这份（宿主已拉过，省一次请求），再按总分类过滤 */
 function buildOptions(list: PlanLite[]) {
-  planOptions.value = list
-    .filter(p => !p.is_cancelled)
-    .map(p => ({
-      value: p.id,
-      label: `${p.underlying_symbol} ${p.tier_label ?? p.tier}·${p.action_label ?? p.action_type}`
-    }));
+  planOptions.value = filterByCategory(list).map(p => ({
+    value: p.id,
+    label: `${p.tier_label ?? p.tier}·${p.action_label ?? p.action_type}`
+  }));
 }
 
 async function loadPlans() {

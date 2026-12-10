@@ -9,6 +9,13 @@ import { createTablePagination } from '@/hooks/common/table';
 
 defineOptions({ name: 'BillsGroupPage' });
 
+/**
+ * 独立页面记忆槽的 key（2026-12-10）：仅当本组件被嵌进别的页面（如 /risk 的底部抽屉）时传入，
+ * 避免与宿主页的 usePageState 共用 route.name 槽互相覆盖筛选条件 / 分页。
+ * 不传（独立路由页）时行为完全不变，仍按 route.name 记忆。
+ */
+const props = defineProps<{ stateKey?: string }>();
+
 const billsStore = useBillsStore();
 // 代码远程搜索（NAutoComplete，防抖 300ms）
 const { symbolOptions: rawSymbolOptions, handleSymbolSearch, clearSymbolOptions } = useSymbolSearch();
@@ -40,8 +47,8 @@ const searchParams = reactive<{
   keyword?: string;
   value_filter?: ValueFilter | null;
 }>({ value_filter: 'ne' });
-// 会话记忆：切回本页时恢复筛选条件与页码
-usePageState({ searchParams, pagination });
+// 会话记忆：切回本页时恢复筛选条件与页码；嵌入抽屉时用独立 key 隔离
+usePageState({ searchParams, pagination, key: props.stateKey });
 
 // 类别/账户下拉选项（从全局 store 获取）
 const categoryOptions = computed(() => billsStore.getCategoryOptions());
