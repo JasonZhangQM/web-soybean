@@ -152,15 +152,20 @@ function handlePageSizeChange(pageSize: number) {
   pagination.page = 1;
 }
 
-// 拉取下拉选项：品种 + 到期月（bds 行情表里真有数据的月份，保证选了就有结果）
+// 拉取下拉选项：品种 + 到期月
+// 到期月 2026-12-11 调整：改按**同步清单启用合约的到期日**取（from_config=true），
+// 交易视角只关心清单上的合约月份，历史快照碰巧留下的月份不再出现；
+// 取消"过滤早于当前月"的做法（清单留了临期月份做观察时不串行），保留倒序（近月在前）
 async function fetchOptions() {
-  const { data, error } = await fetchOptionMarketFilters();
+  const { data, error } = await fetchOptionMarketFilters(true);
   if (!error && data) {
     optionNameOptions.value = data.option_names.map(n => ({ label: n, value: n }));
-    endMonthOptions.value = data.end_months.map(m => ({
-      label: `${m.slice(0, 4)}-${m.slice(4)}`,
-      value: m
-    }));
+    endMonthOptions.value = data.end_months
+      .sort((a, b) => b.localeCompare(a))
+      .map(m => ({
+        label: `${m.slice(0, 4)}-${m.slice(4)}`,
+        value: m
+      }));
   }
 }
 

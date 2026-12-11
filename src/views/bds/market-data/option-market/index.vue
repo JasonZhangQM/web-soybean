@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, h } from 'vue';
+import { ref, reactive, computed, onMounted, h, watch } from 'vue';
 import { NSelect, NInput, useMessage } from 'naive-ui';
 import { useRouter } from 'vue-router';
 import {
@@ -90,9 +90,6 @@ const latest = ref<Api.Bds.OptionMarketLatestDate>({
 });
 
 const optionNameOptions = computed(() => filters.value.option_names.map(n => ({ label: n, value: n })));
-const endMonthOptions = computed(() =>
-  filters.value.end_months.map(m => ({ label: `${m.slice(0, 4)}-${m.slice(4)}`, value: m }))
-);
 const typeOptions = [
   { label: '认沽', value: 'put' },
   { label: '认购', value: 'call' }
@@ -354,6 +351,11 @@ function handleSearch() {
   fetchData();
 }
 
+// 到期月输入框（2026-12-11 由下拉改直接输入）：仅清空时立即重搜（输入过程仍由回车触发）
+function handleEndMonthInput(value: string | null) {
+  if (!value || !value.trim()) handleSearch();
+}
+
 // 合约ID 输入框：仅清空时立即重搜（输入过程保持回车触发，避免每敲一个字都请求）
 function handleContractInput(value: string | null) {
   if (!value || !value.trim()) handleSearch();
@@ -423,6 +425,57 @@ async function loadConfigs() {
     configLoading.value = false;
   }
 }
+
+// ===== 清单筛选（2026-12-11）：原抽屉顶部大段口径说明删除，改为就地筛选 =====
+// 纯前端过滤（configRows 本就一次全量），不改后端、不动 loadConfigs。
+// 品种选项从当前清单行现取 distinct，避免另拉一份选项源。
+const cfgFilters = reactive<{
+  keyword: string | null;
+  option_name: string | null;
+  option_type: string | null;
+  enabled: number | null;
+}>({ keyword: null, option_name: null, option_type: null, enabled: 1 });
+
+const cfgNameOptions = computed(() => {
+  const set = new Set<string>();
+  for (const r of configRows.value) set.add(r.option_name);
+  return [...set].sort().map(n => ({ label: n, value: n }));
+});
+const cfgTypeOptions = [
+  { label: '认购', value: 'call' },
+  { label: '认沽', value: 'put' }
+];
+const cfgEnabledOptions = [
+  { label: '启用', value: 1 },
+  { label: '停用', value: 0 }
+];
+
+const configFilteredRows = computed(() =>
+  configRows.value.filter(r => {
+    if (cfgFilters.option_name && r.option_name !== cfgFilters.option_name) return false;
+    if (cfgFilters.option_type && r.option_type !== cfgFilters.option_type) return false;
+    if (cfgFilters.enabled != null && r.is_enabled !== cfgFilters.enabled) return false;
+    const kw = cfgFilters.keyword?.trim().toLowerCase();
+    if (kw) {
+      // 关键字命中任一身份字段：合约ID / 交易所标准码 / 券商码
+      const hay = `${r.contract_id} ${r.symbol ?? ''} ${r.broker_symbol ?? ''}`.toLowerCase();
+      if (!hay.includes(kw)) return false;
+    }
+    return true;
+  })
+);
+
+function resetCfgFilters() {
+  cfgFilters.keyword = null;
+  cfgFilters.option_name = null;
+  cfgFilters.option_type = null;
+  cfgFilters.enabled = 1; // 重置回到默认值「启用」，不是清空
+}
+
+// 过滤条件变化时回到第一页：本地分页不会自动收敛，不重置会停在可能为空的页
+watch(cfgFilters, () => {
+  configPagination.page = 1;
+});
 
 // ---------------- 券商码内联编辑（跨模块只读调 bills） ----------------
 //
@@ -828,14 +881,19 @@ onMounted(() => {
             @update:value="handleSearch"
           />
         </NFormItem>
+        <!--
+ 2026-12-11 到期月改为直接输入（对齐 /bds/option-info 的模糊输入查询方式）：
+             后端要求精确 6 位 YYYYMM，不再用下拉——下拉只列"行情表实有月份"，
+             查字典里还没行情的新月份时反而选不到 
+-->
         <NFormItem label="到期月">
-          <NSelect
+          <NInput
             v-model:value="searchParams.end_month"
-            :options="endMonthOptions"
             clearable
-            placeholder="全部"
-            style="width: 130px"
-            @update:value="handleSearch"
+            placeholder="YYYYMM，如 202612"
+            style="width: 150px"
+            @keyup.enter="handleSearch"
+            @update:value="handleEndMonthInput"
           />
         </NFormItem>
         <NFormItem label="类型">
@@ -942,44 +1000,51 @@ onMounted(() => {
             </NSpace>
           </div>
         </template>
-        <div class="mb-8px text-12px" style="color: #999">
-          这张清单只决定「
-          <b>要同步哪些合约、怎么拉</b>
-          」 （合约ID / 类型 / 券商码 / 品种 / 行权价 / 到期月 / 到期日 / 剩余天 / 启用 / 加入日期）。
-          <b>乘数 / 保证金族等合约规格不在这张清单里</b>
-          ——权威是交易所合约字典，要看规格去
-          <b>合约字典</b>
-          页。类型、行权价、到期日、剩余天都只是字典的
-          <b>只读派生展示</b>
-          ，改不了；新增合约也从字典里选，不再手打代码。 行权价取字典的「交易所原始值」（A
-          类调整合约已调整），与主表按当日接口口径的「行权价」 来源不同，对账时别要求两者相等。 「到期月」是本表的
-          <b>同步入参</b>
-          （YYYYMM，不是到期日的展示变体）；商品期权（沪金）记为
-          <b>全部月份</b>
-          ：接口一次返回当日全部到期月，填实际月份会让人以为只拉了一个月。
-          <br />
-          <b>剩余天 = 到期日 − 今天</b>
-          （自然日，负数=已到期）；主表「剩余天」=
-          <b>到期日 − 行情日</b>
-          （历史快照口径）。两处基准不同、数字天然不同，别当成算错。
-          <br />
-          <b>券商码可直接点开下拉改</b>
-          （候选来自账单标的表，已按持仓中优先排序、剔除资金流水占位码；已被别的合约占用的码
-          灰掉不可选）。清空会让该合约
-          <b style="color: #d03050">退出风险情景推演</b>
-          ——系统靠它认领账单持仓，匹配不上是直接报错。
-          <br />
-          清单顺序由后端给定（到期日 / 品种 / 行权价 倒序，字典查不到的排最后）； 到期日倒序 ⇒
-          <b>最快到期的在最后</b>
-          ，看临期请翻到末页。
-          <br />
-          <b>加入日期 = 首次写进本清单的日期</b>
-          （取配置的创建时间，删掉后重新加入会重置）——不是合约上市日，也不是首次同步到行情的日子；
-          鼠标悬停可看完整时间戳。
-        </div>
+        <!-- 2026-12-11 原顶部大段口径说明删除，改为就地筛选（关键口径提示保留在各列 title 悬停里） -->
+        <NForm inline label-placement="left" :show-feedback="false" class="mb-8px flex flex-wrap gap-12px">
+          <NFormItem label="品种">
+            <NSelect
+              v-model:value="cfgFilters.option_name"
+              :options="cfgNameOptions"
+              clearable
+              filterable
+              placeholder="全部"
+              style="width: 220px"
+            />
+          </NFormItem>
+          <NFormItem label="类型">
+            <NSelect
+              v-model:value="cfgFilters.option_type"
+              :options="cfgTypeOptions"
+              clearable
+              placeholder="全部"
+              style="width: 100px"
+            />
+          </NFormItem>
+          <NFormItem label="启用">
+            <NSelect
+              v-model:value="cfgFilters.enabled"
+              :options="cfgEnabledOptions"
+              clearable
+              placeholder="全部"
+              style="width: 90px"
+            />
+          </NFormItem>
+          <NFormItem label="关键字">
+            <NInput
+              v-model:value="cfgFilters.keyword"
+              clearable
+              placeholder="合约ID / 标准码 / 券商码"
+              style="width: 220px"
+            />
+          </NFormItem>
+          <NFormItem>
+            <NButton @click="resetCfgFilters">重置</NButton>
+          </NFormItem>
+        </NForm>
         <NDataTable
           :columns="configColumns"
-          :data="configRows"
+          :data="configFilteredRows"
           :loading="configLoading"
           :row-key="configRowKey"
           :pagination="configPagination"

@@ -718,10 +718,12 @@ export function fetchOptionMarketLatestDate() {
 }
 
 /** 搜索区下拉选项：品种 / 到期月 / 分组键 */
-export function fetchOptionMarketFilters() {
+/** 搜索区下拉选项：品种 / 到期月 / 分组键；from_config=true 时到期月按同步清单启用合约的到期日取（T 型报价页） */
+export function fetchOptionMarketFilters(fromConfig = false) {
   return request<Api.Bds.OptionMarketFilters>({
     url: '/api/v1/bds/option-market/filters',
-    method: 'get'
+    method: 'get',
+    params: fromConfig ? { from_config: true } : undefined
   });
 }
 
