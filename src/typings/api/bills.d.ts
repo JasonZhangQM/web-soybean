@@ -273,7 +273,7 @@ declare namespace Api {
       update_time: string;
     }
 
-    /** 标的汇总（对应 GroupSymbolOut，共 19 字段；笔记与主题列已全部下线） */
+    /** 标的汇总（对应 GroupSymbolOut，共 19 字段） */
     interface GroupSymbol {
       /** 类别 */
       category: string;
@@ -401,7 +401,7 @@ declare namespace Api {
       steps: SyncStepResult[];
     }
 
-    // 风险看板类型（RiskBoard* / Budget*）已于 2026-11-08 整体迁至 typings/api/irs.d.ts
+    // 风险看板类型（RiskBoard* / Budget*）定义在 typings/api/irs.d.ts
 
     /** 剧本盈亏归因-单剧本行（读 bills_bill_note.plan_id，group by 剧本） */
     interface AttributionPlan {

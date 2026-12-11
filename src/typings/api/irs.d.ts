@@ -195,7 +195,7 @@ declare namespace Api {
       update_time: string;
     }
 
-    /** 档位动作（对应 UnderlyingPlanOut；2026-12-10 去标的化：全局预案 (档位,动作) 二元组，所有标的共用） */
+    /** 档位动作（对应 UnderlyingPlanOut；全局预案 (档位,动作) 二元组，所有标的共用） */
     interface UnderlyingPlan {
       id: number;
       /** 档位：pp_el / pp_l / pp_m / pp_h / pp_eh */
@@ -249,7 +249,7 @@ declare namespace Api {
     /** 状态变更审计日志行（append-only，复盘回放） */
     interface UnderlyingLogicState {
       id: number;
-      /** logic=逻辑状态演化；logic_pricing=定价情况演化（历史行或有 invalidate，证伪已删除） */
+      /** logic=逻辑状态演化；logic_pricing=定价情况演化；invalidate 仅存在于历史行，当前不再产生 */
       subject_type: 'logic' | 'logic_pricing' | 'invalidate';
       subject_id: number;
       symbol: string;
@@ -337,7 +337,7 @@ declare namespace Api {
       source_as_of: Record<string, string | null>;
     }
 
-    // ==================== 风险看板（2026-11-08 自 Api.Bills 迁入） ====================
+    // ==================== 风险看板 ====================
 
     /** 风险看板-账户风险卡 */
     interface RiskBoardAccount {
@@ -580,7 +580,7 @@ declare namespace Api {
       warnings: string[];
     }
 
-    /** 风险看板重算结果（POST /irs/run/risk-board，2026-11-14 起纯计算不落库） */
+    /** 风险看板重算结果（POST /irs/run/risk-board，纯计算不落库） */
     interface RiskBoardRunResult {
       /** 执行状态 */
       status: string;
@@ -602,7 +602,7 @@ declare namespace Api {
       warnings: string[];
     }
 
-    // ============ 标的推演（POST /irs/simulate，2026-11-11） ============
+    // ============ 标的推演（POST /irs/simulate） ============
     /** 逐仓情景明细行（全部在仓持仓，含冻结行；Σdelta_pnl 可与 combo.loss 对账） */
     interface SimulatePositionRow {
       acct: string;
@@ -685,7 +685,7 @@ declare namespace Api {
       zone_at: string | null;
       /** 假设价落进的档位（tier 键；无法落档为 null） */
       tier_at: string | null;
-      /** 该档全部未停用档位动作（2026-12-08 改造：原 plans_at 命中判定已删） */
+      /** 该档全部未停用档位动作 */
       tier_actions_at: {
         tier: string;
         action_type: string;
@@ -762,7 +762,7 @@ declare namespace Api {
       warnings: string[];
     }
 
-    // ============ 五档档位压力（POST /irs/simulate/levels，2026-11-13） ============
+    // ============ 五档档位压力（POST /irs/simulate/levels） ============
     /** 档位逐仓行：与 SimulatePositionRow 同构，另带保证金品种族分组字段 */
     interface SimulateLevelPosition {
       acct: string;
@@ -845,7 +845,7 @@ declare namespace Api {
       warnings: string[];
     }
 
-    // ============ 标的监测抽屉「估值与走势」Tab（2026-11-08） ============
+    // ============ 标的监测抽屉「估值与走势」Tab ============
     /** 单指标 3/5/10 年分位（日历对日口径，来自 irs_um_percentile） */
     interface UmMarketPctTriple {
       '3y': number | null;
@@ -903,7 +903,7 @@ declare namespace Api {
       last_close: number;
     }
 
-    /** K 线块（2026-11-30）：OHLCV 原值 + 均线/MACD，后端算好再按区间切片，日期与 performance.dates 对齐 */
+    /** K 线块：OHLCV 原值 + 均线/MACD，后端算好再按区间切片，日期与 performance.dates 对齐 */
     interface UmMarketKline {
       dates: string[];
       open: (number | null)[];
@@ -912,7 +912,7 @@ declare namespace Api {
       close: (number | null)[];
       /** 上游原始单位（个股=股），前端只做万/亿缩写展示，不换算手数 */
       volume: (number | null)[];
-      /** MA5/20/60/90/120/250（2026-11-30 用户调参）：close 简单滑动平均，预热不足的头部为 null */
+      /** MA5/20/60/90/120/250：close 简单滑动平均，预热不足的头部为 null */
       ma: {
         ma5: (number | null)[];
         ma20: (number | null)[];
@@ -924,7 +924,7 @@ declare namespace Api {
       /** MACD(12,26,9)：DIF=EMA12−EMA26、DEA=EMA9(DIF)、BAR=2×(DIF−DEA)，A 股标准参数 */
       macd: { dif: (number | null)[]; dea: (number | null)[]; bar: (number | null)[] };
       /**
-       * 档位折算系数（2026-12-07）：个股 K 线为后复权价，档位 pp_* 是不复权（=前复权现值）口径，
+       * 档位折算系数：个股 K 线为后复权价，档位 pp_* 是不复权（=前复权现值）口径，
        * 档位价 × 该系数才对得上 K 线价格轴；指数不复权恒 1。null = 复权锚点缺失、无法折算（不画档位带）
        */
       tier_factor: number | null;
@@ -951,19 +951,19 @@ declare namespace Api {
       stale_days: number | null;
     }
 
-    /** GET /irs/um-market-stats 响应：五块数据一次返回（2026-11-30 增 K 线块） */
+    /** GET /irs/um-market-stats 响应：五块数据一次返回（含 K 线块） */
     interface UmMarketStats {
       symbol: string;
       subject_type: string | null;
       range: string;
-      /** K 线周期：day / week / month / year（只作用于 kline 块，2026-11-30） */
+      /** K 线周期：day / week / month / year（只作用于 kline 块） */
       period: string;
       metric: string;
       metric_label: string;
       coverage: { percentile: boolean; valuation: boolean; price: boolean };
       percentile: UmMarketPercentile | null;
       valuation: UmMarketValuation | null;
-      /** 估值分位历史（对照图叠加线，2026-12-01）：按日落盘表 10 年窗口分位序列；无历史行的标的为 null */
+      /** 估值分位历史（对照图叠加线）：按日落盘表 10 年窗口分位序列；无历史行的标的为 null */
       pct_hist: { window: string; dates: string[]; values: (number | null)[] } | null;
       performance: UmMarketPerformance | null;
       /** K 线块（OHLCV + 均线 + MACD），无日频行情时为 null */
@@ -974,7 +974,7 @@ declare namespace Api {
       message: string | null;
     }
 
-    // ------------------------------------------------ 标的监测抽屉「财务分析」(2026-11-17)
+    // ------------------------------------------------ 标的监测抽屉「财务分析」
 
     /** 财务序列 / 快照卡共用的单期指标（比率 ×100 存百分比、绝对值单位=元） */
     interface UmFinancePeriod {
@@ -991,7 +991,7 @@ declare namespace Api {
       roa: number | null;
       sale_gpm: number | null;
       sale_npm: number | null;
-      /** 成长性（%）：扣非累计同比由后端 make_item 按去年同期现算（deriv 表无现成列，2026-12-01 增） */
+      /** 成长性（%）：扣非累计同比由后端 make_item 按去年同期现算（deriv 表无现成列） */
       net_prof_pcom_yoy: number | null;
       ttl_inc_oper_yoy: number | null;
       ttl_asset_yoy: number | null;
@@ -1043,7 +1043,7 @@ declare namespace Api {
       years: number;
       /** 口径：annual=近N年年报 / latest=近12个标准报告期（含单季差分） */
       freq: 'annual' | 'latest';
-      /** 汇总口径（2026-12-01 增）：all=全部成分 / exfin=剔除金融（仅指数标的有第二套行） */
+      /** 汇总口径：all=全部成分 / exfin=剔除金融（仅指数标的有第二套行） */
       agg_scope: 'all' | 'exfin';
       coverage: {
         deriv_rows: number;
@@ -1057,10 +1057,10 @@ declare namespace Api {
         snap_cons_cnt?: number;
         agg_cons_cnt?: number;
         coverage_pct?: number;
-        /** 全口径快照总数（2026-12-02 增，仅指数）：剔除金融时作对照展示，不参与覆盖率判定 */
+        /** 全口径快照总数（仅指数）：剔除金融时作对照展示，不参与覆盖率判定 */
         all_snap_cons_cnt?: number | null;
       };
-      /** 财务序列（freq=annual 年报 / latest 近 10 年报告期含单季差分，2026-11-26 由 12 期扩为 10 年） */
+      /** 财务序列（freq=annual 年报 / latest 近 10 年报告期含单季差分） */
       series: UmFinancePeriod[];
       latest: UmFinanceLatest | null;
       /** 空态 / 覆盖不足时的人话说明 */

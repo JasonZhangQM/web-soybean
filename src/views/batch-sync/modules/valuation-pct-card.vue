@@ -23,7 +23,7 @@ const props = defineProps<{
 }>();
 
 /**
- * 估值分位按日落盘（2026-11-04 P2）
+ * 估值分位按日落盘
  *
  * 与卡片 1/2/3 共用 bds_sync_task（全库一把锁），**必须最后跑**：
  * 批量同步 → 成分增量 → 指数估值增量 → 分位落盘。
@@ -38,7 +38,7 @@ const MODE_OPTIONS: Array<{ label: string; value: 'M1' | 'M2' | 'M3' | 'auto' }>
   { label: 'M3 修订区间重算（需起始日）', value: 'M3' }
 ];
 
-// 标的范围档（2026-11-24 起由 SymbolInfo 驱动，取代监测表默认清单）：
+// 标的范围档（由证券信息表运行时驱动）：
 // all=A股指数∪A股个股 / index=仅A股指数 / stock=仅A股个股 / industry=指定行业个股；
 // manual=手写清单（走 subjects 显式参数，可含指数，后端不做二次过滤）
 type PctScope = 'all' | 'index' | 'stock' | 'industry' | 'manual';
@@ -93,7 +93,7 @@ const isRunning = computed(() => task.value?.status === 'running' || task.value?
 const formLocked = computed(() => isRunning.value || !!props.chainRunning);
 const result = computed(() => (task.value?.result as Api.Bds.ValuationPctResult | null) ?? null);
 
-/** 任务摘要：total_count 已改为「待算标的数」（2026-11-26 与进度推进口径对齐） */
+/** 任务摘要：total_count 为「待算标的数」，进度按标的数推进 */
 const taskDescription = computed(() => {
   if (!task.value) return '';
   const scopedMode = (task.value.scope_params as Record<string, any> | null)?.mode;
@@ -167,7 +167,7 @@ function startPolling() {
 
 /** 页面从后台回到前台时立即补拉：轮询在 document.hidden 期间空转（3s 回调节流），
  * 任务可能在后台推进/跑完，回到前台时页面会停留在启动时快照——进度不动、
- * 强制刷新才更新（2026-11-26 用户反馈），故回前台主动补拉一次 */
+ * 强制刷新才更新，故回前台主动补拉一次 */
 function handleVisibilityChange() {
   if (!document.hidden) {
     void loadTask(task.value?.id);
@@ -196,7 +196,7 @@ async function loadTask(id?: number) {
       }
       return;
     }
-    // fetchLatestSyncTask 只给最新一条；本卡片改用任务列表找回自己最近一次任务，
+    // fetchLatestSyncTask 只给最新一条；本卡片用任务列表按 scope 找回自己最近一次任务，
     // 这样即使最新任务是别的卡片发起的，上次分位重算的结果仍然可见
     const { data, error } = await fetchSyncTasks(20);
     if (!error && Array.isArray(data)) {
@@ -237,8 +237,6 @@ async function doStart() {
     starting.value = false;
   }
 }
-
-/** 按单个标的落盘（M1 + subjects=[code]）已删除：统一走范围档/手写清单入口（2026-11-24） */
 
 async function handleStart() {
   const formError = validateForm();

@@ -29,14 +29,10 @@ const { domRef, updateOptions } = useEcharts(() => ({
 }));
 
 /**
- * 保证金结构：优先用 detail 逐仓数据按品种族堆叠；
- * detail 缺失时降级为单序列「保证金合计」，不伪造结构。
- */
-/**
  * 保证金结构按品种族堆叠（复用 utils.marginGroupOf，全站唯一分组规则）。
  * - 档位压力：x 轴 = 现价 + 五档，逐仓 margin_at 来自 levels.*.positions，
  *   前端只做展示层分组求和，不推算任何保证金公式（🔒4.13）；
- * - 旧全组同跌：x 轴 = 11 档涨跌幅，读 board.grid.*.detail；无 detail 时
+ * - 全组同跌：x 轴 = 11 档涨跌幅，读 board.grid.*.detail；无 detail 时
  *   降级为单序列「保证金合计」，不伪造结构。
  */
 function renderChart() {

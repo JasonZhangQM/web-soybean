@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
- * 标的监测抽屉「估值与走势」Tab 的 K 线图（2026-11-30）
+ * 标的监测抽屉「估值与走势」Tab 的 K 线图
  *
  * 三栏联动：K 线 + MA5/20/60/90/120/250（上）、成交量（中）、MACD(12,26,9)（下），
  * 共享 dataZoom（滚轮缩放 + 底部滑块）。全部数值（含均线 / MACD）由后端
  * `GET /irs/um-market-stats` 的 kline 块算好再切片，前端零口径计算、只渲染。
  *
- * 2026-11-30 增右侧档位带（tiers prop 有值时渲染）：主图右侧等高的竖向色带。
- * 2026-12-01 定稿样式：整条**渐变**（绿→琥珀→红随价格连续过渡，色标落在五个档位价上，
+ * 右侧档位带（tiers prop 有值时渲染）：主图右侧等高的竖向色带。
+ * 档位带样式：整条**渐变**（绿→琥珀→红随价格连续过渡，色标落在五个档位价上，
  * 与 /risk 卡片 TierScaleBar 同配色同档位语义），收窄为 10px 无文字，档位价数字由
  * 主图 markLine 虚线标在左刻度侧；红色横线游标标记最新收盘所处位置，所在档位区间
  * 红描边高亮——当前 K 线价格落在哪个档位一目了然。档位带 y 轴与主图 y 轴共用同一 min/max
@@ -15,16 +15,16 @@
  * 不再随 dataZoom 缩放自适应（固定全区间范围），属对齐优先的取舍。
  * 五档缺失 / 非严格递增时不渲染色带，布局退回无色带状态。
  *
- * 2026-12-07 档位折算：个股 K 线是后复权价（历次分红送股累计放大），而档位 pp_* 与主表
+ * 档位折算：个股 K 线是后复权价（历次分红送股累计放大），而档位 pp_* 与主表
  * 现价都是不复权口径，直接叠加会整体错位。后端 `kline.tier_factor`（= 后复权价 ÷ 不复权价）
  * 给到本组件，档位价先乘系数再画（色带、虚线、轴侧数字全部用折算后价位）；
  * 系数为 null 时不画档位带，绝不拿错位的档位凑数。指数不复权，系数恒 1。
  *
  * ⚠️ 轴必须显式 gridIndex——ECharts 默认全部挂在 grid[0]，漏写会让所有系列
- * 画进主图区域（第一版重叠的真正根因）；三栏 grid 不用 containLabel（已废弃
+ * 画进主图区域；三栏 grid 不用 containLabel（已废弃
  * 且不生效），全部像素级排布。
  * A 股配色习惯：阳线红、阴线绿；成交量柱与 MACD 柱按同一规则染色。
- * 默认全区间显示（2026-12-01 用户调整：选了近十年就全显近十年），可滚轮 / 滑块缩放。
+ * 默认全区间显示（选了近十年就全显近十年），可滚轮 / 滑块缩放。
  */
 import { watch } from 'vue';
 import { useEcharts } from '@/hooks/common/echarts';
@@ -37,7 +37,7 @@ interface Props {
   /** 五档（档名 + 档位价，严格递增）；null / 缺档 = 不渲染右侧档位带 */
   tiers?: { name: string; price: number }[] | null;
   /**
-   * 档位折算系数（2026-12-07）：个股 K 线是**后复权**价（历次分红送股累计放大），
+   * 档位折算系数：个股 K 线是**后复权**价（历次分红送股累计放大），
    * 档位价是**不复权（=前复权现值）**口径，必须 ×系数才能对齐价格轴。
    * 由后端 `kline.tier_factor` 给（同一口径只算一次）；null = 复权锚点缺失、不画档位带。
    * 指数不复权，后端给 1，等于不折算。
@@ -52,7 +52,7 @@ const UP = '#e24b4a';
 const DOWN = '#3b9a4b';
 const C_DIF = '#5da8ff';
 const C_DEA = '#f5a623';
-/** 均线参数（2026-11-30 用户调参）：5/20/60/90/120/250，后端 kline.ma 同键 */
+/** 均线参数：5/20/60/90/120/250，后端 kline.ma 同键 */
 const MA_KEYS = ['ma5', 'ma20', 'ma60', 'ma90', 'ma120', 'ma250'] as const;
 const MA_COLORS: Record<string, string> = {
   ma5: '#f5a623',
@@ -69,7 +69,7 @@ const MA_COLORS: Record<string, string> = {
 const TIER_COLORS = ['#0F6E56', '#5DCAA5', '#EF9F27', '#F0997B', '#D85A30'];
 /** 超出极高档的延伸段配色（更深一档，不加档名标签） */
 const OVER_COLOR = '#8A3D1E';
-/** 档位带 grid 宽度与主图右缘让位量（2026-11-30 用户调整：收窄为纯色带，无文字） */
+/** 档位带 grid 宽度与主图右缘让位量（收窄为纯色带，无文字） */
 const BAND_WIDTH = 10;
 const BAND_RIGHT = 16;
 const BAND_GAP = 16;
@@ -100,9 +100,9 @@ function fmtPrice(v: number): string {
 }
 
 /**
- * 档位价折算到 K 线的价格轴（2026-12-07）。
+ * 档位价折算到 K 线的价格轴。
  * 个股 K 线是后复权价，档位是不复权现价口径，后端给同一口径的 tier_factor，这里只做乘法：
- *  - `undefined`（旧后端未给字段）按 1 处理，行为与改造前一致；
+ *  - `undefined`（后端未给字段）按 1 处理；
  *  - `null` = 复权锚点缺失、无法折算 ⇒ 返回 null，整条档位带与虚线都不画，免得画错位。
  */
 function tierLevels(): { name: string; price: number }[] | null {
@@ -157,7 +157,7 @@ function buildBand(): BandInfo | null {
 /** 三栏 + 档位带的 grid：有档位带时三栏右缘统一让位，保证 x 向像素对齐 */
 function buildGrids(band: BandInfo | null) {
   const rightPad = band ? BAND_WIDTH + BAND_RIGHT + BAND_GAP : 20;
-  // 高度分配（2026-11-30 用户调整）：主图加高到 400，成交量/MACD 压缩到 76（容器 680px）
+  // 高度分配：主图 400，成交量/MACD 压缩到 76（容器 680px）
   const grids: Record<string, unknown>[] = [
     { left: 60, right: rightPad, top: 30, height: 400 }, // 主图：K 线 + MA
     { left: 60, right: rightPad, top: 452, height: 76 }, // 成交量
@@ -215,8 +215,8 @@ function buildYAxes(band: BandInfo | null) {
   return axes;
 }
 
-/** 档位带 custom series：整条渐变色带 + 最新收盘红色游标线（2026-12-01 用户调整：颜色渐变化；
- * 收窄无文字、数字走主图 markLine 左刻度侧标注、去 silent 支持悬停事件，均同前几轮） */
+/** 档位带 custom series：整条渐变色带 + 最新收盘红色游标线（收窄无文字、
+ * 数字走主图 markLine 左刻度侧标注、非 silent 支持悬停事件） */
 function buildBandSeries(band: BandInfo): Record<string, unknown> {
   type BandItem =
     | { kind: 'band'; y0: number; y1: number; stops: { offset: number; color: string }[] }
@@ -278,7 +278,7 @@ function buildBandSeries(band: BandInfo): Record<string, unknown> {
     xAxisIndex: 3,
     yAxisIndex: 3,
     clip: true,
-    // 不再 silent：mouseover 事件用于「悬停档位条 → 显示最新 K 线 tooltip」
+    // 非 silent：mouseover 事件用于「悬停档位条 → 显示最新 K 线 tooltip」
     z: 2,
     data: items.map(it => [0.5, it.y0, it.y1]),
     renderItem
@@ -319,7 +319,7 @@ const { domRef, chart, updateOptions } = useEcharts(() => ({
   },
   // 三栏像素级排布（容器 680px）+ 右侧档位带（有五档时），见 buildGrids 注释
   grid: buildGrids(bandNow) as never,
-  // ⚠️ 轴必须显式 gridIndex——默认全挂 grid[0] 会让所有系列画进主图（重叠根因）
+  // ⚠️ 轴必须显式 gridIndex——默认全挂 grid[0] 会让所有系列画进主图
   xAxis: buildXAxes(bandNow) as never,
   yAxis: buildYAxes(bandNow) as never,
   dataZoom: [
@@ -367,7 +367,7 @@ function refresh() {
   const band = buildBand();
   /** 折算后的五档（个股后复权轴），档位价数字与虚线位置都以此为准 */
   const levels = tierLevels();
-  // 默认全区间显示（2026-12-01 用户调整）：选了近十年就全显近十年 K 线，
+  // 默认全区间显示：选了近十年就全显近十年 K 线，
   // 滚轮 / 滑块可缩放看局部
   const startPct = 0;
 
@@ -390,7 +390,7 @@ function refresh() {
     const series: Record<string, unknown>[] = [
       {
         // ECharts 蜡烛数据顺序：[open, close, low, high]；
-        // 2026-11-30 用户定稿样式：阳线空心红框（填充透明）、阴线实心绿（A 股习惯）
+        // 阳线空心红框（填充透明）、阴线实心绿（A 股习惯）
         name: 'K线',
         type: 'candlestick',
         xAxisIndex: 0,
@@ -398,7 +398,7 @@ function refresh() {
         data: k.dates.map((_, i) => [k.open[i], k.close[i], k.low[i], k.high[i]]),
         itemStyle: { color: 'transparent', color0: DOWN, borderColor: UP, borderColor0: DOWN },
         // 五档虚线横贯主图（虚线网格感），档位价数字标在左刻度侧、按档位色区分。
-        // 2026-12-07：一律用折算后的档位价（个股后复权轴），数字与 y 轴同单位
+        // 一律用折算后的档位价（个股后复权轴），数字与 y 轴同单位
         ...(levels
           ? {
               markLine: {
@@ -408,8 +408,8 @@ function refresh() {
                 data: levels.map((t, i) => ({
                   yAxis: t.price,
                   lineStyle: { type: 'dashed' as const, color: TIER_COLORS[i], width: 1, opacity: 0.65 },
-                  // 2026-12-01 用户调整：数字放左侧刻度区（与 y 轴刻度同一纵向位置），
-                  // 不再画在 K 线区域里（insideStartTop 会叠在蜡烛上）。
+                  // 数字放左侧刻度区（与 y 轴刻度同一纵向位置），
+                  // 不画在 K 线区域里（insideStartTop 会叠在蜡烛上）。
                   // markLine label position 'start' = 线起点（网格左缘）外侧偏移 distance px，
                   // 纵向居中于线，正好落在 y 轴刻度带内
                   label: {
@@ -437,7 +437,7 @@ function refresh() {
         data: k.ma[key]
       })),
       {
-        // 成交量：与 K 线同款样式（2026-11-30）——涨日空心红框、跌日实心绿
+        // 成交量：与 K 线同款样式——涨日空心红框、跌日实心绿
         name: '成交量',
         type: 'bar',
         xAxisIndex: 1,

@@ -3,7 +3,7 @@ import { fetchSyncTask, syncGroup, syncIrs, syncOptionMarket } from '@/service/a
 /**
  * 「一键行情更新」链式编排（供 /risk 顶栏与 /bills/group-accs 使用）
  *
- * 三个行情入口原本分散在三处按钮：期权行情（bds 后台任务）、标的行情（irs 同步）、
+ * 三步行情：期权行情（bds 后台任务）、标的行情（irs 同步）、
  * 持仓行情（bills 四步）。持仓估值读 bds_option_market 本地快照 ⇒ 必须按依赖顺序执行：
  *
  *   期权行情 → 标的行情 → 持仓行情
@@ -13,14 +13,14 @@ import { fetchSyncTask, syncGroup, syncIrs, syncOptionMarket } from '@/service/a
  * 反馈走全局 window.$message（与 sync-feedback.executeSync 同一套），逐步报进度；
  * 任一步失败立即中断并提示「第 N 步」，no_data（如 gm 终端未启动）不算失败、继续走。
  *
- * ⚠️ 2026-11-16 起 /bds/batch-sync 宏观卡片已把「标的行情 / 持仓行情」并入
- *    bds_sync_task 的 macro_sync 十段任务（后端注册表注入执行器，进度写 result.stages，
- *    刷新页面可恢复）。本工具**不再被该卡片依赖**；这里保留同步 HTTP + 前端编排，
+ * ⚠️ /bds/batch-sync 宏观卡片不走本工具：「标的行情 / 持仓行情」两步在批量同步里由
+ *    bds_sync_task 的 macro_sync 十段任务执行（后端注册表注入执行器，进度写 result.stages，
+ *    刷新页面可恢复）。这里保留同步 HTTP + 前端编排，
  *    服务 /risk 与 /bills/group-accs 两个「立即点、立即看」的轻量入口。
- *    `runQuoteStep()` 因此只被本文件内部的链式编排调用。
+ *    `runQuoteStep()` 只被本文件内部的链式编排调用。
  */
 
-/** 前端行情步骤（本工具的两个入口仍是同步 HTTP；批量同步卡片已改走 bds_sync_task 任务段） */
+/** 前端行情步骤（本工具的两个入口仍是同步 HTTP；批量同步卡片走 bds_sync_task 任务段） */
 export type QuoteStepKey = 'underlying_quote' | 'position_quote';
 
 export interface QuoteStepOutcome {
@@ -146,9 +146,9 @@ async function runSimpleStep(stepNo: number, name: string, key: QuoteStepKey) {
  * - includeOptionMarket = true（默认）：期权行情（后台任务 + 轮询到终态）→ 标的 → 持仓；
  * - includeOptionMarket = false：只跑后两步（期权行情已由别的入口跑完时）。
  *
- * ⚠️ /bds/batch-sync 宏观卡片 2026-11-16 起不再依赖本工具：两步已并入 macro_sync
- *    任务、由后端串行执行，进度统一进「分段摘要」。本函数仍服务 /risk 顶栏
- *    「一键行情更新」与 /bills/group-accs，行为保持不变。
+ * ⚠️ /bds/batch-sync 宏观卡片不依赖本工具：两步走 macro_sync 任务、由后端串行执行，
+ *    进度统一进「分段摘要」。本函数仍服务 /risk 顶栏
+ *    「一键行情更新」与 /bills/group-accs。
  *
  * 返回 ok = 是否全部成功；失败时已逐步提示原因，调用方一般只需按 ok 决定刷不刷新。
  */

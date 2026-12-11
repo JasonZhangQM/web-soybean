@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 档位 Tab：档位版本链 + 到档情景（2026-11-09 两个 Tab 合并）
+ * 档位 Tab：档位版本链 + 到档情景
  *
  * 语义（这是全页最容易搞错的一点）：**某日档位 = `effective_date <= D` 的最大版**，
  * 不是每日快照。所以：
@@ -13,7 +13,7 @@
  * 录入统一走左侧抽屉（与 LogicTab / PlanTab / ReviewTab 同规格）：顶部「新增档位版本」
  * + 行内「编辑」共用同一个抽屉；编辑锁生效日，避免按日期 upsert 时误复制成新一版。
  *
- * 「到档情景」直接展示（2026-11-10 取消折叠）：切到本 Tab 即挂载子组件并发一次
+ * 「到档情景」直接展示：切到本 Tab 即挂载子组件并发一次
  * /level-scenario（五档 × 双时点 × 全持仓），无需再手动展开。
  * 保存 / 删除档位成功后主动重拉一次，避免主表 pp_* 已改而情景仍是旧数。
  */
@@ -407,7 +407,7 @@ const columns = [
 
     <LevelScenarioTab ref="scenarioRef" :um-id="umId" :symbol="symbol" />
 
-    <!-- 档位录入抽屉（左侧），与逻辑 / 证伪 / 剧本 / 复盘抽屉同规格 -->
+    <!-- 档位录入抽屉（左侧），与逻辑 / 剧本 / 复盘抽屉同规格 -->
     <NDrawer v-model:show="showDrawer" placement="left" width="520px" :mask-closable="false">
       <NDrawerContent
         :title="editingDate ? `编辑 ${editingDate} 这一版档位` : '新增一版档位'"

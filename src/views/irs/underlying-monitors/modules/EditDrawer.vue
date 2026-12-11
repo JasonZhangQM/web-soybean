@@ -1,10 +1,9 @@
 <script setup lang="ts">
 /**
- * 标的监测「新增 / 编辑」抽屉（2026-11-16 从 underlying-monitors/index.vue 抽出）
+ * 标的监测「新增 / 编辑」抽屉
  *
- * 背景：/risk 的标的档案抽屉点「编辑标的信息」原先只能 router.push 到
- * /irs/underlying-monitors?um=SYMBOL —— 那个参数只会开档案抽屉，编辑弹窗又只长在
- * 列表页里，于是用户还得再点一次编辑。现在两页共用本组件，/risk 原地弹出、不跳页。
+ * 背景：标的监测列表页与 /risk 的标的档案抽屉共用本组件，
+ * /risk 点「编辑标的信息」原地弹出、不跳页。
  *
  * 职责边界：表单状态、校验、新增/修改/删除全在这里；列表刷新、推演重算、档案抽屉
  * 的开关都由宿主决定 —— 组件只 emit('changed')，不碰宿主的任何 ref。
@@ -190,7 +189,6 @@ function handleCancel() {
 /**
  * 删除：先调 DELETE 不带 cascade — 有子数据后端返回 409 + 各子表计数，
  * 前端把代价摆在确认框里；确认后带 cascade=true 再删。
- * 不再走 detail 接口取计数（detail 已瘦身，不再返回各子表数组）。
  */
 async function handleDelete() {
   if (editingId.value === null) return;

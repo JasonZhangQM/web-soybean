@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
- * 标的档案抽屉（2026-10-30 架构升级）
+ * 标的档案抽屉
  *
  * 开抽屉时只拉「概览最小集」detail（瘦身版），各 Tab 数据切到时懒加载。
- * 每个 Tab 完全自治：写操作后只刷自己那份数据，不再 emit('refresh') 级联。
+ * 每个 Tab 完全自治：写操作后只刷自己那份数据。
  * 列表刷新（fetchData）统一在抽屉关闭时触发一次。
  *
- * ⚠️ 关联键一律用 `symbol`：主表 `id` 会漂移（历史上删过约 47 次，AUTO_INCREMENT 已到 56
- * 而只有 8 行），拿 id 做跨表引用迟早指错行。
+ * ⚠️ 关联键一律用 `symbol`：主表 `id` 与行数脱钩（AUTO_INCREMENT 不回退，增删后对不上行），
+ * 拿 id 做跨表引用迟早指错行。
  */
 import { ref, computed, watch } from 'vue';
 import { NButton, NTag } from 'naive-ui';
@@ -57,7 +57,7 @@ const visible = computed({
 const um = computed(() => detail.value?.um ?? props.row);
 
 /**
- * K 线右侧档位带的五档（2026-11-30）：主表 pp_el…pp_eh 归一为「档名+档位价」升序数组。
+ * K 线右侧档位带的五档：主表 pp_el…pp_eh 归一为「档名+档位价」升序数组。
  * 五档齐全且严格递增才返回，否则 null（K 线图不渲染档位带，防手填错序数据画歪）。
  * 与 /risk 刻度条同一套归一（toSubjectRow.pp）与递增判据，不另写一份口径。
  */
@@ -194,7 +194,7 @@ defineExpose({ refresh: () => load(false) });
 <template>
   <!--
     宽度用百分比：档位/计划/成交三个表加起来最宽 1210px，固定 1080 会把列挤到换行；
-    72%（11-10 定稿：66% → 80% → 75% → 72%；与 bds/option-market 同步清单抽屉统一）：
+    72%（与 bds/option-market 同步清单抽屉统一）：
     1920 屏约 1382px 能铺开 1210px 的表格，1600 屏约 1152px ⇒ 走横向滚动。
     框架自带的主题设置面板（400px）不在此列，不动。
   -->
@@ -222,7 +222,7 @@ defineExpose({ refresh: () => load(false) });
       <NSpin :show="loading">
         <div v-if="!detail" class="py-40px text-center text-gray-400">载入中…</div>
         <!--
-          去掉 animated（动画 + v-if 冲突）。
+          不用 animated（动画 + v-if 冲突）。
           用 lazy 让每个 Tab 只在**第一次切到时** mount — 触发 onMounted 懒加载接口。
           之后再切回来组件不销毁，数据保留在子组件的 ref 里，直接展示。
         -->
@@ -231,20 +231,20 @@ defineExpose({ refresh: () => load(false) });
           <NTabPane name="overview" tab="概览" display-directive="show">
             <OverviewTab :detail="detail" :logic-version="logicVersion" @goto="goTab" />
           </NTabPane>
-          <!-- 估值与走势（2026-11-08）：懒加载，一次拉分位/估值/收益/回撤；关联键用 symbol -->
+          <!-- 估值与走势：懒加载，一次拉分位/估值/收益/回撤；关联键用 symbol -->
           <NTabPane name="market" tab="估值与走势" display-directive="show:lazy">
             <MarketStatsTab :symbol="detail.um.symbol" :tiers="klineTiers" />
           </NTabPane>
-          <!-- 财务分析（2026-11-17）：懒加载，年报序列 + 快照卡；个股/指数统一 symbol 零分流 -->
+          <!-- 财务分析：懒加载，年报序列 + 快照卡；个股/指数统一 symbol 零分流 -->
           <NTabPane name="finance" tab="财务分析" display-directive="show:lazy">
             <FinanceTab :symbol="detail.um.symbol" />
           </NTabPane>
           <!-- 其他 Tab：show:lazy = 第一次激活才 mount，之后保持挂载（v-show），切回零等待 -->
-          <!-- 研究与复盘（2026-11-27 合并）：逻辑、复盘作为子组件嵌在 ResearchVersionPanel 内 -->
+          <!-- 研究与复盘：逻辑、复盘作为子组件嵌在 ResearchVersionPanel 内 -->
           <NTabPane name="research" tab="研究与复盘" display-directive="show:lazy">
             <ResearchVersionPanel :um-id="detail.um.id" :symbol="detail.um.symbol" @dirty="markDirty" />
           </NTabPane>
-          <!-- 档位 + 到档情景（2026-11-09 合并；2026-11-10 起情景在档位 Tab 内直接展示） -->
+          <!-- 档位 + 到档情景：情景在档位 Tab 内直接展示 -->
           <NTabPane name="version" tab="档位" display-directive="show:lazy">
             <VersionTab
               :um-id="detail.um.id"

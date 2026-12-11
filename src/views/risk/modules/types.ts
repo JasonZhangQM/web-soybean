@@ -1,13 +1,13 @@
 /**
- * 风险总览（/risk）左栏标的行的归一化结构（2026-11-13）
+ * 风险总览（/risk）左栏标的行的归一化结构
  *
- * 今日待办页与 GET /irs/today 一并下线后，左栏改吃 GET /irs/underlying-monitors：
+ * 左栏数据来自 GET /irs/underlying-monitors：
  * 那张表把五档价 / 距档 % 存成扁平字符串列（pp_el…pp_eh、pv_el…pv_eh），
  * 而卡片与刻度条要的是 Number 化的嵌套对象 ⇒ 在 load() 里一次性归一化，
- * 下游（滑块轴域、marks、批量套档、卡片、刻度条）只认这个结构，不再各转一遍。
+ * 下游（滑块轴域、marks、批量套档、卡片、刻度条）只认这个结构。
  *
  * 档位键统一用短名 el/l/m/h/eh：pp 与 pv 两张映射同构，刻度条与滑块只换前缀，
- * 不再出现 "pp_el / pv_el" 两套键名各转一遍的写法。
+ * 避免 "pp_el / pv_el" 两套键名各转一遍的写法。
  *
  * raw 保留整行：点标的开档案抽屉时直接当骨架，省掉一次按 symbol 的二次查询。
  */
@@ -51,7 +51,7 @@ export interface SubjectRow {
   /**
    * 标的项下在仓持仓市值合计（后端派生 value_total）：
    * bills_group_symbol 按归属标的（显式 underlying_symbol 优先）汇总 SUM(value_total)，
-   * 仅统计在仓行（p_total<>0，2026-11-20 与风险引擎持仓口径对齐，平仓快照不再计入）；
+   * 仅统计在仓行（p_total<>0，平仓快照不计入）；
    * 与 /bills/group-symbols 页面「当前市值」列同源但排除已平仓行；null = 无在仓数据。
    */
   value_total: number | null;
@@ -86,7 +86,7 @@ function tierMap(row: Api.Irs.UnderlyingMonitor, prefix: 'pp' | 'pv'): TierMap |
 
 /**
  * 档位条可渲染 / 可交互的唯一判据：五档齐全且严格递增、有现价（防手填数据错序）。
- * 2026-11-15 从 SubjectCard 下沉到此处：卡片决定显示哪条分支、footer 插槽也要据此
+ * 卡片决定显示哪条分支、footer 插槽也要据此
  * 决定「是否保留降级 NSlider」，两处必须同一个判断，不许各写一份。
  */
 export function tierBarOk(s: SubjectRow): boolean {
@@ -95,7 +95,7 @@ export function tierBarOk(s: SubjectRow): boolean {
   return seq.every(v => v != null) && seq.every((v, i) => i === 0 || Number(seq[i - 1]) < Number(v));
 }
 
-/** 监测行 → 左栏行；pp/pv 不全时为 null（卡片回退旧文案、降级滑块退化成现价 ±30%） */
+/** 监测行 → 左栏行；pp/pv 不全时为 null（卡片回退档位带文案、降级滑块退化成现价 ±30%） */
 export function toSubjectRow(row: Api.Irs.UnderlyingMonitor): SubjectRow {
   return {
     symbol: row.symbol,

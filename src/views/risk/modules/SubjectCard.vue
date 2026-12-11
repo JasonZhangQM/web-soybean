@@ -1,19 +1,17 @@
 <script setup lang="ts">
 /**
- * 标的卡片（风险总览 /risk 左栏，2026-11-13 自今日页 TodayCard 精简而来）
+ * 标的卡片（风险总览 /risk 左栏）
  *
- * 今日待办页下线后，卡片只保留「风险总览」需要的部分：
+ * 卡片只保留「风险总览」需要的部分：
  *   标题（名称 / 风险敞口 / 市值 / 浮动盈亏）→ 现价 + PE/PB 分位 → 档位刻度条 → footer 读数行。
- * 2026-11-17 标题行改版：代码不再展示（名称即入口），敞口后新增市值与浮动盈亏——
+ * 标题行代码不展示（名称即入口），敞口后是市值与浮动盈亏——
  * 两项由后端从 bills_group_symbol 按归属标的聚合（value_total / pf_total），与
  * /bills/group-symbols 页面同源；盈亏着色沿用本页 signCls 惯例（正=绿、负=红）。
- * 2026-11-15 档位条与快速定位滑块合一：色带可拖可点、下方五档标签点击到档，
- * 独立 NSlider 从主路径下线；仅当 types.tierBarOk 为 false（无五档版本）时，
+ * 档位条与快速定位滑块合一：色带可拖可点、下方五档标签点击到档；
+ * 仅当 types.tierBarOk 为 false（无五档版本）时，
  * footer 才由父页补一个降级 NSlider（否则这类标的将完全无法设假设价）。
  * footer 插槽用 tiers 把判据透给父页，两侧不各写一份。
- * 档位带不再放标题行（让位给敞口），只在无五档版本的回退分支里出现。
- * 已去掉的待办属性：优先级标签、命中剧本、逻辑/证伪/复核/裸仓、目标/当前/漂移、设目标按钮
- * —— 那些来自 GET /irs/today 的待办组装，随该接口一并下线；要看得打开档案抽屉。
+ * 档位带只在无五档版本的回退分支里出现。
  *
  * 数据由父页 types.toSubjectRow 归一化（um 表五档列是 varchar，需 Number 化），
  * 组件本身不做任何口径换算（🔒4.13），档位条只发定位结果、由父页写 overrides。
@@ -28,7 +26,7 @@ const props = defineProps<{
   /** 假设价：传了就在刻度条上叠第二游标 */
   hypoPrice?: number | null;
   /**
-   * 敞口超限（2026-12-11）：父页从 GET /irs/targets/exposure-monitor 拉 status='over'
+   * 敞口超限：父页从 GET /irs/targets/exposure-monitor 拉 status='over'
    * 的标的映射。true = 当前敞口占比 > 目标占比 ⇒ 敞口数字标红；false/undefined = 未超限标蓝。
    */
   exposureOver?: boolean;
@@ -37,7 +35,7 @@ const props = defineProps<{
 /** 档位条定位结果透传给父页 setHypo；回现价由读数行按钮直接调父页 resetHypo */
 const emit = defineEmits<{ detail: []; pick: [number] }>();
 
-/** 实时行情价：最多 2 位小数、去尾零（2026-11-24 用户定稿）；空值显示 — */
+/** 实时行情价：最多 2 位小数、去尾零；空值显示 — */
 function fmtPrice(v: number | null | undefined) {
   if (v == null) return '—';
   return Number(v)
@@ -76,7 +74,7 @@ const nameDanger = computed(() => {
 });
 
 /**
- * 敞口数字着色（2026-12-11 用户定稿）：超限红、未超限蓝；
+ * 敞口数字着色：超限红、未超限蓝；
  * 敞口为空（未设置）仍走灰色，不参与红蓝着色。
  */
 const exposureCls = computed(() => {

@@ -10,7 +10,7 @@ import { useSymbolSearch } from '@/hooks/common/symbol-search';
 import { executeSync } from '@/utils/sync-feedback';
 import { fmtMoney, fmtPrice, metricHeader } from '@/views/irs/risk-board/modules/utils';
 import DetailDrawer from './modules/DetailDrawer.vue';
-/** 新增/编辑抽屉：2026-11-16 从本页抽出共享，/risk 的档案抽屉也用同一份（不再跳页） */
+/** 新增/编辑抽屉：本页与 /risk 共用同一份 */
 import EditDrawer from './modules/EditDrawer.vue';
 
 defineOptions({ name: 'IrsUnderlyingMonitorsPage' });
@@ -150,7 +150,7 @@ async function openFromQuery() {
   }
 }
 
-// ===== 新增/编辑抽屉（2026-11-16 抽到 modules/EditDrawer.vue，/risk 共用同一份） =====
+// ===== 新增/编辑抽屉（modules/EditDrawer.vue，与 /risk 共用同一份） =====
 const showEdit = ref(false);
 /** null = 新增模式；非 null = 编辑模式（回填这一行） */
 const editRow = ref<Api.Irs.UnderlyingMonitor | null>(null);
@@ -254,7 +254,7 @@ const columns = [
     render: (row: Api.Irs.UnderlyingMonitor) => fmtMoney(row.risk_exposure)
   },
   {
-    // 主题只在标的层维护：合约层的 theme 列 v3 已删除
+    // 主题只在标的层维护（合约层无 theme 列）
     title: '主题',
     key: 'theme',
     width: 80,
@@ -378,7 +378,7 @@ const columns = [
 /**
  * 横向滚动宽度 = 各列 width 之和（铁律 4.11：**列宽一改必须重算**，否则
  * scroll-x 偏小会让浏览器压缩列、内容被迫折行——正是「换行」的根源）。
- * 实际值由下面的 reduce 自动求和；算式仅作核对（2026-11-12 名称后新增「风险敞口」120）：
+ * 实际值由下面的 reduce 自动求和；算式仅作核对：
  * 100+120+80+60+110+100+100+100+115+100+150+140+140+190×5 = 2365。
  * 总宽超出容器时由 NDataTable 内部横向滚动接管，页面本身不出现横向滚动条。
  */
@@ -393,7 +393,6 @@ onMounted(async () => {
 
 <template>
   <div class="p-16px">
-    <!-- 2026-12-11 敞口监测移到 /risk 底部抽屉（复用同一组件），本页恢复单视图标的列表 -->
     <NCard :bordered="false" class="card-wrapper mb-16px" size="small">
       <NForm inline label-placement="left" :show-feedback="false" class="flex flex-wrap gap-12px">
         <NFormItem label="代码">
@@ -478,7 +477,7 @@ onMounted(async () => {
       @changed="onDetailChanged"
     />
 
-    <!-- 新增 / 编辑：与 /risk 共用 modules/EditDrawer.vue，编辑表单不再长在本页 -->
+    <!-- 新增 / 编辑：与 /risk 共用 modules/EditDrawer.vue -->
     <EditDrawer v-model:show="showEdit" :row="editRow" :theme-options="themeOptions" @changed="onEditChanged" />
   </div>
 </template>

@@ -1,26 +1,26 @@
 <script setup lang="ts">
 /**
- * 档位刻度条（风险总览 /risk 左栏标的卡片专用，2026-11-13 自今日页迁入）
+ * 档位刻度条（风险总览 /risk 左栏标的卡片专用）
  *
- * 2026-11-15 合并「档位条 + 快速定位滑块」，本组件由纯展示升级为唯一价格轴：
+ * 本组件是唯一价格轴（档位条 + 快速定位滑块合一）：
  *   - 单击 / 按住拖动色带 = 设假设价（pointer 事件，鼠标与触屏同一套）；
  *   - 点击条下方任一档的三行文字（档名 / 档位价 / 距档%）= 假设价精确设为该档；
- *   - 主路径的独立 NSlider 下线，只在「无五档版本」的降级分支由调用方保留。
+ *   - 「无五档版本」的降级分支才由调用方保留独立 NSlider。
  * 轴域按用户确认「不留 padding」：仍是 [min(极低,现价), max(极高,现价)]，
  * 五档紧贴两端，现价纳入轴域 ⇒ 游标永远在轴内真实位置、无需钳制；
  * 滑动范围就是档位区间（现价超界时轴被撑到现价，红字提示照常），
- * 不再能拖出档位体系之外 —— 这是与旧 NSlider（两端留 10%）的刻意差异。
+ * 不会拖出档位体系之外。
  *
- * 真实价格轴：刻度按档位实际价格定位（不再均分）；渐变色带绿（极低）→ 琥珀（中）
+ * 真实价格轴：刻度按档位实际价格定位；渐变色带绿（极低）→ 琥珀（中）
  * → 红（极高），停靠点跟随各档实际位置，颜色与价格语义对齐。现价超界时五档整体内收。
  *
  * 标签布局：档名一行在上，档位价 / 距该档 %（pv，负 = 档位在现价下方）两行数字在下；
  * 三行锁死同一水平位置、按刻度百分比居中，取消两行交错避让 —— 挤在一起时允许叠字，
- * 靠 hover tooltip 兜底。2026-11-15 起三行合并成「一个可点列」：hover 时抬升 z-index，
+ * 靠 hover tooltip 兜底。三行合并成「一个可点列」：hover 时抬升 z-index，
  * 避免叠字时点到被压住的那一档；标签一律 nowrap，首尾允许伸出容器边缘。
  * 不展示「现价 X · 位于低~中」这类冗余文字。
  *
- * 数据来源已改为 GET /irs/underlying-monitors（今日待办下线），pp/pv 由调用方
+ * 数据来自 GET /irs/underlying-monitors，pp/pv 由调用方
  * types.toSubjectRow 归一化成短键映射；口径仍是后端的 zone/pv（🔒4.13），
  * 本组件只做几何与交互，不做任何口径换算。
  * 数据无效（任一档为空 / 五档非严格递增 / 无现价）由父组件判断，回退降级滑块。
@@ -65,7 +65,7 @@ const ppVals = computed(() => TIERS.map(t => num(props.pp?.[t.band])));
 const pvVals = computed(() => TIERS.map(t => num(props.pv?.[t.band])));
 const priceVal = computed(() => num(props.price));
 
-/** 轴域：把现价纳入 [lo, hi]，游标永远在轴内；不留 padding（2026-11-15 用户确认） */
+/** 轴域：把现价纳入 [lo, hi]，游标永远在轴内；不留 padding */
 const axis = computed(() => {
   const price = priceVal.value;
   const pp = ppVals.value;
@@ -126,9 +126,9 @@ const zoneIdx = computed(() => {
   return -1;
 });
 
-// ---------------- 色带交互：档位条即滑块（2026-11-15） ----------------
+// ---------------- 色带交互：档位条即滑块 ----------------
 
-/** 步长按量纲（原 index.vue stepOf 下沉到此处，保证吸附网格与轴域同源） */
+/** 步长按量纲（吸附网格与轴域同源） */
 const step = computed(() => {
   const a = axis.value;
   if (!a) return 1;
@@ -154,7 +154,7 @@ const hoverPct = computed(() => (hoverPrice.value == null ? null : toPct(hoverPr
 
 /**
  * hover 气泡水平定位：居中会让游标靠近两端时气泡越出色带容器、被压缩到换行。
- * 贴近左端改为左贴边展开、贴近右端改为右贴边展开，中间仍居中（2026-11-19）。
+ * 贴近左端左贴边展开、贴近右端右贴边展开，中间仍居中。
  */
 const bubbleTransform = computed(() => {
   const p = hoverPct.value;
@@ -267,7 +267,7 @@ function labelColStyle(i: number) {
   return { left: `${t[i]}%`, transform: 'translateX(-50%)' };
 }
 
-/** 价格去尾零（与今日页 fmtPrice 同口径） */
+/** 价格去尾零 */
 function fmtPrice(v: number | null) {
   if (v == null) return '—';
   return String(

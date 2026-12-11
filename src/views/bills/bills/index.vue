@@ -20,7 +20,7 @@ import BillNotePanel from './modules/BillNotePanel.vue';
 defineOptions({ name: 'BillsListPage' });
 
 /**
- * 独立页面记忆槽的 key（2026-12-10）：仅当本组件被嵌进别的页面（如 /risk 的底部抽屉）时传入，
+ * 独立页面记忆槽的 key：仅当本组件被嵌进别的页面（如 /risk 的底部抽屉）时传入，
  * 避免与宿主页的 usePageState 共用 route.name 槽互相覆盖筛选条件 / 分页。
  * 不传（独立路由页）时行为完全不变，仍按 route.name 记忆。
  */
@@ -530,7 +530,7 @@ function renderIdea(row: Api.Bills.Bill) {
 }
 
 /** 档位动作列：显示关联动作的「标的 档位·动作」，悬停出完整标题；点击进入「记一笔」。
- *  未关联 = 随性交易（2026-12-08 口径），因此用灰字 + 无边框按钮，悬停给解释，
+ *  未关联 = 随性交易，因此用灰字 + 无边框按钮，悬停给解释，
  *  而不是含糊的「未关联」四个字——这四个字现在的含义是「这笔不该做」。 */
 function renderPlan(row: Api.Bills.Bill) {
   if (row.plan_id == null) {

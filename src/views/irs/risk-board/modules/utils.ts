@@ -11,9 +11,9 @@ import { NTooltip } from 'naive-ui';
 const HEADER_STYLE = 'display:inline-flex;align-items:center;gap:4px;white-space:nowrap';
 
 /**
- * 账户总表「当前假设 · 到档」组口径（2026-11-15 列平铺后分组表头消失）。
- * 原挂在两级分组父列上，现由 /risk 的 ① SectionBar 统一出「到档口径说明」问号弹窗，
- * 文案仍只此一份；列平铺后每列的专属口径继续走各自 metricHeader。
+ * 账户总表「当前假设 · 到档」组口径。
+ * 由 /risk 的 ① SectionBar 统一出「到档口径说明」问号弹窗，文案只此一份；
+ * 每列的专属口径继续走各自 metricHeader。
  */
 export const ACCOUNT_AT_NOTES = [
   '随左栏假设价每次重算；0% 基准（滑块归零）时数值等于现价口径，改价后才分叉。',
@@ -25,7 +25,7 @@ export const ACCOUNT_AT_NOTES = [
 ];
 
 /**
- * 「到期累计盈亏」列头口径（2026-11-15 用户定稿，与后端 um_simulate 同式）。
+ * 「到期累计盈亏」列头口径（与后端 um_simulate 同式）。
  * 与「到期Δ」并列，直接由本行「当前盈亏」+「到期Δ盈亏」相加；两张总表共用，避免文案漂移。
  */
 export const CUM_PNL_NOTES = [
@@ -37,7 +37,7 @@ export const CUM_PNL_NOTES = [
 ];
 
 /**
- * 「当前盈亏」列头口径（2026-11-15 统一价源后）：两张总表共用。
+ * 「当前盈亏」列头口径：两张总表共用。
  * 该列已不是纯账面浮盈，须说明与其相加的 Δ 同源，否则容易被当成两套口径。
  */
 export const PF_NOW_NOTES = [
@@ -130,7 +130,7 @@ export function fmtRatio(v: number | null | undefined): string {
 }
 
 /**
- * 穿仓判据（2026-11-13）：真实风险度 = 保证金 ÷ 净值，净值为负时该值为负、分母非正
+ * 穿仓判据：真实风险度 = 保证金 ÷ 净值，净值为负时该值为负、分母非正
  * ⇒ 风险度失去意义，显示「穿仓」而不是一个负数或平淡的 '-'。
  * 后端 run() 在净值 ≤ 0 时把 real 置 null（不编造负数），故还需用
  * 「净值 ≤ 0 且有保证金占用」兜住 null 的情形；空账户（净值 0、保证金 0）不算穿仓。
@@ -175,7 +175,7 @@ function sepNode() {
 /**
  * 风险度 R/E 并列（账户总表到档组、档位压力表共用）：
  * R 真实着色（预警用真实）、E 交易所着色，各自空值显示 '-'。
- * 穿仓标志按**各自口径独立判断**（2026-11-15 二次调整）：
+ * 穿仓标志按**各自口径独立判断**：
  * - R 半边：busted（到档净值 ≤ 0 且有保证金占用）或值为负 ⇒ 显「穿仓」标签；
  * - E 半边：值为负，或权益 ≤ 0（后端把 exch 置 null 且账户已判穿仓）⇒ 显「穿仓」标签；
  *   融资撑住权益（eq > 0）时 E 仍显示数值 —— 两半边各判各的，互不顶替。
@@ -309,7 +309,7 @@ export function fmtMoneyShort(v: number | null | undefined): string {
   return fmtMoney(n);
 }
 
-/** 预算约束的人话名（2026-11-16 双防线低R/极低E）：r/e → 防线名，品种组 → 中文名 */
+/** 预算约束的人话名（双防线低R/极低E）：r/e → 防线名，品种组 → 中文名 */
 export function bindingLabel(binding: string | null | undefined, acct?: Api.Irs.BudgetAccount | null): string {
   if (!binding) return '-';
   if (binding === 'r') return '低档防线(R)';
@@ -318,7 +318,7 @@ export function bindingLabel(binding: string | null | undefined, acct?: Api.Irs.
   return hit ? `${hit.name}额度` : binding;
 }
 
-/** 预算判定等级：breach 红 / over 橙 / ok 绿 / skip 灰（旧 block 已随 gate 下线） */
+/** 预算判定等级：breach 红 / over 橙 / ok 绿 / skip 灰 */
 export function verdictLevel(verdict: string | null | undefined): RiskLevel {
   if (verdict === 'breach') return 'danger';
   if (verdict === 'over') return 'hot';

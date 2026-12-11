@@ -1,14 +1,14 @@
 <script setup lang="ts">
 /**
- * 标的监测抽屉「财务分析」Tab（2026-11-17，方案 v8）
+ * 标的监测抽屉「财务分析」Tab
  *
  * 懒加载：切到本 Tab 才 mount，一次拉 `GET /irs/um-finance-stats`。
  * 前端零口径计算——单季差分、TTM、净现比、扣非占比、覆盖率全部后端算好，
  * 这里只做染色、格式化（元→亿）和画图（与估值与走势 Tab 的约定一致）。
  *
- * 双口径（v8，2026-11-26 窗口扩为 10 年）：freq=latest 近 10 年报告期（默认，含单季差分）/
+ * 双口径：freq=latest 近 10 年报告期（默认，含单季差分）/
  * freq=annual 近 N 年年报。
- * 「归母净利润」卡为东财式设计（2026-11-26 修订）：柱按年并列 Q1-Q4(FY) 四色
+ * 「归母净利润」卡为东财式设计：柱按年并列 Q1-Q4(FY) 四色
  * （C1-C4 蓝/青/绿/橙，与其他图表主色一致）；四条同比线与柱一一对应、颜色相同
  * （单季度=单季同比 / 报告期=累计同比），每根柱悬停显示「年份+报告期：值（同比%）」。
  *
@@ -33,21 +33,21 @@ const YEARS_OPTIONS = [
   { label: '近 10 年年报', value: 10 }
 ];
 
-/** 口径选项（方案 v8，2026-11-26 报告期窗口改为 10 年）：报告期=近 10 年含单季差分（默认）/ 年报=近 N 年 */
+/** 口径选项：报告期=近 10 年含单季差分（默认）/ 年报=近 N 年 */
 const FREQ_OPTIONS = [
   { label: '报告期(10年)', value: 'latest' },
   { label: '年报', value: 'annual' }
 ];
 
-/** 默认报告期口径（2026-11-17 用户拍板），years 仅年报口径生效 */
+/** 默认报告期口径，years 仅年报口径生效 */
 const freq = ref<'annual' | 'latest'>('latest');
 const years = ref(5);
-/** 汇总口径（2026-12-01 增）：false=全部成分（agg_scope=all）/ true=剔除金融股（exfin）。
+/** 汇总口径：false=全部成分（agg_scope=all）/ true=剔除金融股（exfin）。
  * 仅指数标的有第二套聚合行（后端对个股忽略该参数）；影响快照卡与全部图表 */
 const excludeFin = ref(false);
 /** 东财式成长卡的展示模式：报告期=累计柱+同比线 / 单季度=按年分组四色柱 */
 const profitMode = ref<'report' | 'quarter'>('report');
-/** 东财式成长卡的指标（2026-12-01 并入原成长性图的营收与扣非）：三指标切换 */
+/** 东财式成长卡的指标：三指标切换 */
 const profitMetric = ref<'profit' | 'revenue' | 'cut'>('profit');
 
 /** 指标切换选项：卡标题与单选项共用文案 */
@@ -162,7 +162,7 @@ const PROFIT_TAGS = ['Q1', 'Q2', 'Q3', 'FY'];
 /** 当期模式的柱系列名（柱与同比线一一对应，颜色相同） */
 const profitPeriodNames = computed(() => (profitMode.value === 'quarter' ? PROFIT_Q_NAMES : PROFIT_RPT_NAMES));
 
-/** 当期模式的取数字段（2026-12-01 扩三指标）：柱=单季值/累计值，同比线=单季同比/累计同比。
+/** 当期模式的取数字段：柱=单季值/累计值，同比线=单季同比/累计同比。
  * 营收/扣非的累计同比：营收用 deriv 库列 ttl_inc_oper_yoy；扣非无库列，由后端 make_item
  * 按去年同期现算（net_prof_pcom_cut_yoy）。单季同比三者后端均已算好。 */
 const PROFIT_VALUE_KEYS = {
@@ -182,7 +182,7 @@ function profitKeys() {
   return { valueKey: PROFIT_VALUE_KEYS[m][mode], yoyKey: PROFIT_YOY_KEYS[m][mode] };
 }
 
-/** 卡标题固定（2026-12-02 用户指定）：指标切换只换数据，标题不再跟随 */
+/** 卡标题固定：指标切换只换数据，标题不跟随 */
 const profitCardTitle = '成长性分析';
 
 /** 卡副标题提示：指标 × 模式 六种组合 */
@@ -307,7 +307,7 @@ const snapshotRatios = computed(() => {
       <NSelect v-model:value="freq" :options="FREQ_OPTIONS" class="w-130px" />
       <NSelect v-if="freq === 'annual'" v-model:value="years" :options="YEARS_OPTIONS" class="w-130px" />
       <span v-else class="text-12px op-60">近 10 年报告期 · 含单季度</span>
-      <!-- 汇总口径切换（2026-12-01）：仅指数标的有剔除金融的第二套聚合行 -->
+      <!-- 汇总口径切换：仅指数标的有剔除金融的第二套聚合行 -->
       <NRadioGroup v-if="isIndex" v-model:value="excludeFin" size="small">
         <NRadioButton :value="false">含金融</NRadioButton>
         <NRadioButton :value="true">剔除金融</NRadioButton>
@@ -377,7 +377,7 @@ const snapshotRatios = computed(() => {
           </section>
 
           <!--
- 东财式成长卡（2026-12-01 并入原成长性图的营收/扣非）：柱按年并列 Q1-Q4(FY) 四色；
+ 东财式成长卡：柱按年并列 Q1-Q4(FY) 四色；
                四条同比线与柱一一对应同色；tooltip 柱值后直接跟该柱同比 
 -->
           <FinanceChartCard

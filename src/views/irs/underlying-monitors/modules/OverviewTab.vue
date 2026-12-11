@@ -107,9 +107,9 @@ onMounted(() => {
   loadLogic();
 });
 
-// ---- 加仓额度（改造 4）：能不能加、还能加几手、卡在哪个约束 ----
+// ---- 加仓额度：能不能加、还能加几手、卡在哪个约束 ----
 // 数值全部来自后端 bills/services/budget.py，这里不做任何算术——
-// 前端拼装两次跨时点的数，就是 2026-10-23 那个错误的微缩版。
+// 前端拼装两次跨时点的数易错，口径以后端为准。
 const umBudget = ref<UmBudget | null>(null);
 
 async function loadBudget() {
@@ -266,7 +266,7 @@ const groupColumns = [
 // ---- 档位摘要：展示方式与 /risk 左栏标的卡片的档位刻度条同源（TierScaleBar 只读） ----
 // 归一化复用 /risk 的 toSubjectRow（pp/pv varchar → 数字），不许另写一份口径
 const subjectRow = computed(() => toSubjectRow(props.detail.um));
-/** 五档齐全且现价有效才用刻度条；缺档退回旧五档横排表 */
+/** 五档齐全且现价有效才用刻度条；缺档退回五档横排表 */
 const levelBarOk = computed(() => tierBarOk(subjectRow.value));
 const LEVEL_META = [
   { key: 'pp_el', label: '极低' },
@@ -363,7 +363,7 @@ const levelColumns = LEVEL_META.map(m => ({
       投资逻辑摘要：研究的结论能不能用，取决于底下挂了什么逻辑。
       概览只展示计数（轻量），状态分布留给「研究与复盘」Tab 看全量。
       纲领要求逻辑 2-4 条，低于下限标橙（只提示，不阻断录入）。
-      证伪条件已于 2026-11-27 移出系统（只在研报文件中维护）。
+      证伪条件不在系统内（只在研报文件中维护）。
     -->
     <SectionBar title="投资逻辑">
       <NTag size="small" :bordered="false" :type="detail.logic_total_count < 2 ? 'warning' : 'default'">

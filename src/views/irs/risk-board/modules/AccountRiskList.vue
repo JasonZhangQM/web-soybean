@@ -1,31 +1,25 @@
 <script setup lang="ts">
 /**
- * 账户总表（/risk 右栏 ①，2026-11-13 合并「账户风险列表」+「分账户风险指标」）
+ * 账户总表（/risk 右栏 ①）
  *
  * 两路数据按账户 join，行集实测一致（board 过滤空账户后 5 个 = sim.accounts 5 个）：
  * - board.accounts / budget（GET /irs/risk-board）：静态列（风险敞口、防线余缺），不随滑块变；
  * - sim.accounts / combo（POST /irs/simulate）：到档指标 + 「当前盈亏」（模型盯市口径），每次滑块 debounce 重算。
- * ⚠️ 2026-11-15 统一价源：「当前盈亏」列优先取 sim 的模型盯市值（含盯市修正），
+ * ⚠️ 价源口径：「当前盈亏」列优先取 sim 的模型盯市值（含盯市修正），
  *    board 的账面浮盈只在无 sim 行时兜底；两者差 Σ盯市修正，不可与账单页直接对账。
  * 0% 基准时 net_at=net0、margin_at=margin、eq_at=eq（接口实测），改价后才分叉。
  *
- * 2026-11-13 二次精简（用户要求）：删「账户权益 / 账户净值 / 当前保证金 / 当前风险度(R/E)」四列，
- * 整组「现价基准」退场 —— 本表只留到档口径（滑块归零的 0% 基准行即现价口径），避免同屏两套并列。
- * 2026-11-15 ⓪ 组合快照整节删除，现价口径不再逐账户出列，勿再指向旧 KPI 卡。
+ * 本表只留到档口径（滑块归零的 0% 基准行即现价口径），不与现价基准并列。
  *
  * 保留独有交互：点击行切账户视角（联动②③与左栏）、组合行 ALL、防线余缺。
- * 2026-11-16 「可开额度」列替换为「防线(低R/极低E)」（档位锚定双防线，见 BUDGET_NOTES；
- * 同日多次定稿：防线由中档R/低档E 下调为低档R/极低档E、阈值默认 1、直接显示两个数字版式）：
- * 旧 gate 体系（总闸/15% 压力档/可开手数）整体下线。
- * 2026-11-15 列全部平铺为一级表头：三个分组父列取消，原父列的「到档口径」说明移到
- * /risk 的 ① SectionBar（utils.ACCOUNT_AT_NOTES），列序与列宽不变。
- * 2026-11-15 新增「到期累计盈亏」列（紧邻到期Δ）：= 本行当前盈亏 + 到期Δ盈亏，全部品种纳入；
+ * 列平铺为一级表头；「到档口径」说明在 /risk 的 ① SectionBar（utils.ACCOUNT_AT_NOTES）。
+ * 「到期累计盈亏」列（紧邻到期Δ）：= 本行当前盈亏 + 到期Δ盈亏，全部品种纳入；
  * 组合行取后端 combo、不自算（🔒4.13）；口径文案与逐仓总表共用 utils.CUM_PNL_NOTES / PF_NOW_NOTES。
- * 同日修复：当前盈亏补「盯市修正」与 Δ 统一到结算价口径，虚值义务仓到期累计即实收权利金。
+ * 当前盈亏含「盯市修正」，与 Δ 统一到结算价口径，虚值义务仓到期累计即实收权利金。
  * 账户列只显示名称，不贴越线标签；档位越线看 ② 压力表的「追保」列，风险高低看风险度着色。
  * 组合行到档值取 combo：到档权益（Σ各账户 eq_at）、覆盖率 R/E、保证金变化
  * 全部由后端 _combo 直接给，前端不自算（🔒4.13）。真实风险度(R) 在净值 ≤ 0 时后端返回 null
- * （穿仓只看净值，分母非正不编造负数）⇒ 前端风险度列的穿仓标签按 R/E 各自口径独立判断（2026-11-15）。
+ * （穿仓只看净值，分母非正不编造负数）⇒ 前端风险度列的穿仓标签按 R/E 各自口径独立判断。
  *
  * NDataTable 不写 size（🔒4.7）；scroll-x 按叶子列宽和自动求和（🔒4.11）。
  */
@@ -80,9 +74,9 @@ interface AtRow {
 interface AccountRow {
   /** 账户名；ALL 表示组合 */
   account: string;
-  /** 当前净值：只用于过滤空账户，不再出列 */
+  /** 当前净值：只用于过滤空账户 */
   net: number;
-  /** 当前保证金：只用于过滤空账户，不再出列 */
+  /** 当前保证金：只用于过滤空账户 */
   margin: number;
   /** 账户风险敞口（人工确认口径）；null = 未设置 */
   risk_exposure: number | null;
@@ -96,11 +90,11 @@ interface AccountRow {
   at: AtRow;
 }
 
-/** 账户粒度 Δ 盈亏列头口径（自 index.vue 迁入）；与逐仓粒度的统计范围不同，勿照抄 */
+/** 账户粒度 Δ 盈亏列头口径；与逐仓粒度的统计范围不同，勿照抄 */
 const SIM_DELTA_SCOPE =
   '两列都是相对当前的 Δ（V(S1)−V(S0)），按账户全部持仓统计。即期：改价未命中的持仓价格冻结、Δ 恒 0；到期：所有期权（含冻结行）时间价值归零，Δ 也含这部分 ⇒ 只有 Σ即期Δ 可与组合 Δ盈亏对账。证券/期货两列恒等，差异只来自期权；「到期累计盈亏」列按用户口径把本行「当前盈亏」与「到期Δ」相加。组合行为各账户之和。「当前盈亏」已补盯市修正，与本列 Δ 同为结算价/BS 口径。';
 
-/** 列头口径说明：风险敞口 / 覆盖率(R/E)（在「分账户风险指标」原文基础上补了 R/E 两口径） */
+/** 列头口径说明：风险敞口 / 覆盖率(R/E) */
 const ACCOUNT_NOTES = {
   exposure: [
     '账户层面风险敞口 = bills_group_acc.risk_exposure，即账户内各 Group 敞口之和，含该账户全部持仓；与标的归属无关。',
@@ -231,7 +225,7 @@ function accountCell(row: AccountRow) {
 }
 
 /**
- * 到档组列头口径（2026-11-13）：全部由 risk_scenario.run() 现算，前端不自算（🔒4.13）。
+ * 到档组列头口径：全部由 risk_scenario.run() 现算，前端不自算（🔒4.13）。
  * 一条恒等链：net_at = net0 − loss → eq_at = net_at + fin → R = margin_at / net_at、
  * E = margin_at / eq_at；覆盖率(R/E) 分别是两者的倒数。改价只动 net_at / margin_at，
  * fin 恒定 ⇒ eq_at 与 net_at 同步平移。
@@ -258,8 +252,7 @@ const atMarginDeltaHeader = metricHeader('保证金变化', [
   '组合行 ALL = 合计到档保证金 − 0% 基准合计保证金（后端 _combo 给，= Σ各账户保证金变化）；0% 时恒为 0。'
 ]);
 /**
- * 到档风险度合并列（2026-11-13）：真实 / 交易所两个口径并列一格，版式与现价组一致。
- * 原两列各自的口径说明合到这里，信息不丢。
+ * 到档风险度合并列：真实 / 交易所两个口径并列一格，版式与现价组一致。
  */
 const atRiskHeader = metricHeader('到档风险度(R/E)', [
   'R（真实，左值）= 到档保证金 ÷ 到档净值（自有资金口径，分母不含融资）；E（交易所，右值）= 到档保证金 ÷ 到档权益（分母含融资，与券商 / 交易所口径一致）。',
@@ -270,8 +263,7 @@ const atRiskHeader = metricHeader('到档风险度(R/E)', [
 ]);
 
 /**
- * 防线(低R/极低E)（2026-11-16 替换「可开额度」；同日多次定稿后版式）：
- * 档位锚定双防线，**直接显示两个数字**（版式同「覆盖率(R/E)」列，用户定稿）：
+ * 防线(低R/极低E)：档位锚定双防线，**直接显示两个数字**（版式同「覆盖率(R/E)」列）：
  * - 低档防线 R = margin(到低档) ÷ net(到低档) ≤ budget_tier_r；
  *   极低档防线 E = margin(到极低档) ÷ eq(到极低档) ≤ budget_tier_e；
  *   情景价 = min(档位价, 现价)（修正锚），引擎与 ② 档位压力表同源（budget.tier_run）。
@@ -315,11 +307,10 @@ function budgetCell(row: AccountRow) {
 }
 
 /**
- * 列全部平铺、一级表头（2026-11-15 用户要求）：取消「静态指标 / 当前假设·到档 / 压力与预算」
- * 三个分组父列，13 个叶子列按原顺序直接排在一层；原分组父列携带的「到档口径」多行说明
- * 移到 /risk 的 ① SectionBar 问号弹窗（utils.ACCOUNT_AT_NOTES），各列专属口径仍走自己的 metricHeader。
- * 账户列 fixed:'left' 原本就必须在顶层，平铺后无需改动（naive-ui fixed 只认顶层列）。
- * scroll-x = 叶子列宽之和（🔒4.11）；列平铺后直接 reduce 求和，不再需要递归。
+ * 列全部平铺、一级表头：13 个叶子列直接排在一层；「到档口径」多行说明
+ * 在 /risk 的 ① SectionBar 问号弹窗（utils.ACCOUNT_AT_NOTES），各列专属口径仍走自己的 metricHeader。
+ * 账户列 fixed:'left' 必须在顶层（naive-ui fixed 只认顶层列）。
+ * scroll-x = 叶子列宽之和（🔒4.11），直接 reduce 求和。
  */
 const columns = computed<DataTableColumns<AccountRow>>(() => [
   {
@@ -337,7 +328,7 @@ const columns = computed<DataTableColumns<AccountRow>>(() => [
     render: (r: AccountRow) => fmtMoney(r.risk_exposure)
   },
   {
-    // 2026-11-15：优先显示推演侧模型盯市值（与到期Δ同源），board 账面值仅兜底
+    // 优先显示推演侧模型盯市值（与到期Δ同源），board 账面值仅兜底
     title: metricHeader('当前盈亏', PF_NOW_NOTES),
     key: 'pf_now',
     width: 100,
@@ -359,7 +350,7 @@ const columns = computed<DataTableColumns<AccountRow>>(() => [
     render: (r: AccountRow) => pnl(r.at.delta_pnl_expiry)
   },
   {
-    // 2026-11-15：与「到期Δ」并列，= 当前盈亏 + 到期Δ；口径文案与逐仓表共用
+    // 与「到期Δ」并列，= 当前盈亏 + 到期Δ；口径文案与逐仓表共用
     title: metricHeader('到期累计盈亏', CUM_PNL_NOTES),
     key: 'cum_pnl_expiry',
     width: 100,
@@ -409,7 +400,7 @@ const columns = computed<DataTableColumns<AccountRow>>(() => [
     render: (r: AccountRow) => coveragePair(r.at.coverage, r.at.coverage_exch)
   },
   {
-    // 2026-11-16：替换「可开额度」——档位锚定双防线（低R / 极低E，数字版式同「覆盖率(R/E)」）
+    // 档位锚定双防线（低R / 极低E，数字版式同「覆盖率(R/E)」）
     title: metricHeader('防线(低R/极低E)', BUDGET_NOTES),
     key: 'budget',
     width: 110,
@@ -423,8 +414,7 @@ const scrollX = computed(() => columns.value.reduce((s, c) => s + Number(c.width
 
 <template>
   <!--
-    2026-11-13 由「账户风险列表」+「分账户风险指标」合并为唯一账户总表；
-    2026-11-15 取消分组表头，13 列全部平铺为一级表头（静态列 / 到档列靠列头问号区分）。
+    13 列一级表头（静态列 / 到档列靠列头问号区分）。
     点击行切换账户视角（联动压力表 / 逐仓总表）。
     不写 size（🔒4.7 全站口径）；账户数 <10 不分页、不需要虚拟滚动。
   -->
@@ -452,7 +442,7 @@ const scrollX = computed(() => columns.value.reduce((s, c) => s + Number(c.width
 }
 
 /*
- * 选中账户行：淡蓝底与卡片时代的描边等义。
+ * 选中账户行：淡蓝底高亮。
  *
  * ⚠️ 只能用 background-image 叠半透明主色，**绝不能写 background-color: rgba(...)**：
  * 左侧「账户」列是 fixed:'left'（sticky + z-index:2），横向滚动时后面的列会滑到它下面，
@@ -461,8 +451,7 @@ const scrollX = computed(() => columns.value.reduce((s, c) => s + Number(c.width
  * global.css 另有一层 .n-data-table-td--fixed-left/right 不透明卡片底兜底。
  *
  * 本表用自定义 is-active，不是全局 row-selected：默认高亮的是 ALL 组合行、从未被点击，
- * 拿不到 global.css 里 .row-selected 那套 !important 兜底 ⇒ 旧写法正是在这一行把不透明
- * 底色覆盖掉，才出现「固定的组合列与滑动到其下面的其他列重影」（2026-11-16 修）。
+ * 拿不到 global.css 里 .row-selected 那套 !important 兜底。
  */
 :deep(.n-data-table-tr.is-active .n-data-table-td) {
   background-image: linear-gradient(rgba(32, 128, 240, 0.1), rgba(32, 128, 240, 0.1));

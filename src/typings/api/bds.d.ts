@@ -113,11 +113,11 @@ declare namespace Api {
       /** 成分股代码 */
       symbol: string;
       /**
-       * 权重（2026-10-21 已弃用）
+       * 权重（已弃用）
        *
        * gm 对 000300/000905/000852 一律返回 0 或 NaN、399006 仅少数快照有值，
-       * 且曾把 NaN 归一化成 0.0 ⇒「没返回」与「权重为 0」不可区分，不具备分析价值。
-       * 后端已停止写入，仅历史快照可能残留数值。
+       * 且 NaN 会被归一化成 0.0 ⇒「没返回」与「权重为 0」不可区分，不具备分析价值。
+       * 后端不再写入，仅历史快照可能残留数值。
        * 需要权重时一律用 `bds_daily_mktvalue.tot_mv` 现算，勿依赖此字段。
        */
       weight: number | null;
@@ -1173,12 +1173,12 @@ declare namespace Api {
       with_median?: boolean;
     }
 
-    /** 估值分位按日落盘重算请求体（POST /bds/sync/valuation-percentile，2026-11-04 P2） */
+    /** 估值分位按日落盘重算请求体（POST /bds/sync/valuation-percentile） */
     interface ValuationPctSyncRequest {
       /** M1 增量追加 / M2 全量重建 / M3 区间重算 / auto 按 input_fp 自动（默认，推荐） */
       mode?: 'M1' | 'M2' | 'M3' | 'auto';
       /**
-       * 标的范围档（运行时从证券信息表 bds_symbol_info 解析，2026-11-24 取代监测表默认清单）：
+       * 标的范围档（运行时从证券信息表 bds_symbol_info 解析）：
        * all=A股指数∪A股个股（默认）/ index=仅A股指数 / stock=仅A股个股 / industry=指定行业个股
        */
       scope?: 'all' | 'index' | 'stock' | 'industry';
@@ -1333,7 +1333,7 @@ declare namespace Api {
       multiplier: number;
       tick_size: number | null;
       list_date: string | null;
-      /** 最后交易日（权威到期日，取代自研推算） */
+      /** 最后交易日（权威到期日） */
       last_trade_date: string;
       delivery_date: string | null;
       /** 期权到期年月 YYYYMM（由 last_trade_date 派生，**不是**数据源的交割月） */
@@ -1393,7 +1393,7 @@ declare namespace Api {
     /**
      * 期权行情同步清单（`bds_option_config`）
      *
-     * ⚠️ 2026-10-27 瘦身后本表只剩「同步意图」7 列。下面标 **[只读派生]** 的字段
+     * ⚠️ 本表的物理列只有「同步意图」7 列。下面标 **[只读派生]** 的字段
      * 物理上不存在于表里，是后端 join `bds_option_info` / 品种台账后现算返回的，
      * **PUT 改不了**——要修只能刷新合约字典。
      */
@@ -1409,10 +1409,8 @@ declare namespace Api {
       underlying_symbol: string | null;
       /** 情景分组键 csi300 / csi500etf / au【只读派生】 */
       und_key: string | null;
-      // 🔴 2026-10-27 三次变更：cp / strike / multiplier / margin_type / expiry_date
-      //    五个规格字段一度从响应体删除（前端「规格」列整列下线）。
-      //    🔄 2026-11-10：option_type / days_left / strike 三个**只读派生值**加回，
-      //    其余规格（乘数 / 保证金族）仍不返回，要看去「合约字典」页。
+      // option_type / days_left / strike 是**只读派生值**；
+      // 其余规格（乘数 / 保证金族）不返回，要看去「合约字典」页。
       /** akshare 品种名 */
       option_name: string;
       /** 到期年月 YYYYMM；商品期权为 ALL（接口一次返回全部月份） */
@@ -1434,9 +1432,7 @@ declare namespace Api {
        *    与行情表 `OptionMarket.price_strike`（当日接口口径）来源不同，别强行对齐。
        */
       strike: string | number | null;
-      // 🔴 2026-10-27 四次变更：source / note 已从表与响应体一并删除
-      //    （import-holding 下线后的残留，恒为 holding + 券商码复述）。
-      //    本清单可编辑的只有 broker_symbol 与 is_enabled 两个人字段。
+      // 本清单可编辑的只有 broker_symbol 与 is_enabled 两个人工字段。
       /** 首次加入同步清单的时间（无时区 ISO，如 2026-10-29T09:35:08）；抽屉「加入日期」取前 10 位 */
       create_time: string;
       update_time: string;
@@ -1445,7 +1441,7 @@ declare namespace Api {
     /**
      * 新增同步配置入参
      *
-     * 🔴 不再接受手工拼码：合约必须能在合约字典里解析到，否则 400。
+     * 🔴 合约必须能在合约字典里解析到，手工拼码会被 400 拒绝。
      * `contract_id` 优先（全表唯一）；用 `symbol` 时 ETF 必须带 `option_name`，
      * 因为 ETF 标准码不含标的 6 位、跨标的存在同码。
      */

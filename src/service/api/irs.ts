@@ -23,7 +23,7 @@ export function fetchUnderlyingMonitors(params?: UnderlyingMonitorsQueryParams) 
   });
 }
 
-/** 标的监测新增参数（v3 起 pp_* 可选，档位版本去详情抽屉的「档位」Tab 建） */
+/** 标的监测新增参数（pp_* 可选，档位版本去详情抽屉的「档位」Tab 建） */
 interface UnderlyingMonitorCreateParams {
   /** 代码 */
   symbol: string;
@@ -45,7 +45,7 @@ export function createUnderlyingMonitor(params: UnderlyingMonitorCreateParams) {
 /**
  * 标的监测修改参数（symbol 业务主键，API 禁改）
  *
- * v3 起 `pp_*` 不直写主表：转发 save_version()（版本表 upsert + 回写主表）。
+ * `pp_*` 不直写主表：转发 save_version()（版本表 upsert + 回写主表）。
  * 五档传 null/不传 = 不改档位（只改名/主题时不必带）。
  */
 interface UnderlyingMonitorUpdateParams {
@@ -103,13 +103,13 @@ export function deleteUnderlyingMonitor(id: number, cascade = false) {
 }
 
 // =========================================================================
-// v3：标的档案（档位版本 / 研究定稿 / 计划委托 / 逻辑；证伪已下线）
+// 标的档案（档位版本 / 研究定稿 / 计划委托 / 逻辑）
 // =========================================================================
 
 /** 详情抽屉首屏（一次给全，避免开抽屉连打 5 个请求） */
 /**
- * 2026-10-30 瘦身版：只返回概览 Tab 最小集。
- * 各 Tab 数据改为切到时懒加载（versions/research/logic/plans/trades/groups）。
+ * 只返回概览 Tab 最小集。
+ * 各 Tab 数据切到时懒加载（versions/research/logic/plans/trades/groups）。
  */
 export interface UnderlyingMonitorDetail {
   um: Api.Irs.UnderlyingMonitor;
@@ -267,8 +267,8 @@ export interface LevelScenarioCombo {
   loss: number;
   /**
    * 组合口径风险敞口：Σ 各账户 bills_group_acc.risk_exposure（排除合计行）；静态值、五档恒定，null = 全部未登记。
-   * ⚠️ 五档表「标的风险敞口」已改用 LevelScenarioTotal.risk_exposure（标的项下口径），
-   * 此字段仅保留在接口契约里，不再由该列展示，勿混用。
+   * ⚠️ 五档表「标的风险敞口」用 LevelScenarioTotal.risk_exposure（标的项下口径），
+   * 此字段仅保留在接口契约里、不由该列展示，勿混用。
    */
   risk_exposure: number | null;
 }
@@ -344,7 +344,7 @@ export interface LevelScenario {
   warnings: string[];
 }
 
-/** 到档情景（horizon：now=即期 BS / expiry=到期内在价值；首版不暴露 IV 冲击） */
+/** 到档情景（horizon：now=即期 BS / expiry=到期内在价值；不暴露 IV 冲击） */
 export function fetchUnderlyingLevelScenario(id: number, horizon: 'now' | 'expiry' = 'now') {
   return request<LevelScenario>({
     url: `/api/v1/irs/underlying-monitors/${id}/level-scenario`,
@@ -428,7 +428,7 @@ export function saveUnderlyingVersion(id: number, params: UnderlyingVersionSaveP
     status: string;
     action: 'created' | 'updated' | 'unchanged';
     effective_date: string;
-    /** 档位分位校验告警（P2-4：level/pb_pct/message） */
+    /** 档位分位校验告警（level/pb_pct/message） */
     warnings?: Array<{ level: string; pb_pct: number; message: string }>;
   }>({
     url: `/api/v1/irs/underlying-monitors/${id}/versions`,
@@ -577,7 +577,7 @@ export function deleteUnderlyingPlan(id: number, planId: number) {
   });
 }
 
-// 无计划成交接口已于 2026-12-08 删除：档位动作表是固定预案，create_time 是配置时间
+// 无计划成交接口：档位动作表是固定预案，create_time 是配置时间
 // 而非决策时间，「先斩后奏」判据退化（方案 v5 §6.2）。
 
 // ---------------------------------------------------------------- 逻辑 / 证伪
@@ -594,7 +594,7 @@ export interface UnderlyingLogicSaveParams {
   seq: number;
   content: string;
   pricing?: string | null;
-  /** 完好 / 减弱 / 破坏（与后端 STATE_CHOICES 一致；曾经写成「受损」会导致按 state 聚合漏数） */
+  /** 完好 / 减弱 / 破坏（与后端 STATE_CHOICES 一致；写成「受损」等别名会导致按 state 聚合漏数） */
   state?: string;
   evidence?: string | null;
 }
@@ -616,8 +616,7 @@ export function deleteUnderlyingLogic(id: number, seq: number) {
   });
 }
 
-// 证伪条件的查询/保存/删除接口已于 2026-11-27 删除：证伪只在研报文件中维护，
-// irs_um_invalidate 表已随 DDL（scripts/ddl_drop_um_invalidate_20261127.py）删除。
+// 无证伪条件的查询/保存/删除接口：证伪只在研报文件中维护，irs_um_invalidate 表不存在。
 
 // ---------------------------------------------------------------- 横切
 /** 全量档位动作（跨标的），供归因表 plan_id → 档位动作标签映射 */
@@ -628,7 +627,7 @@ export function fetchAllPlans() {
   });
 }
 
-/** 某标的状态演化时间轴（逻辑 state 的 append-only 日志；证伪已下线，历史记录仍会返回） */
+/** 某标的状态演化时间轴（逻辑 state 的 append-only 日志；证伪类历史记录仍会返回） */
 export function fetchUnderlyingLogicStates(id: number) {
   return request<Api.Irs.UnderlyingLogicState[]>({
     url: `/api/v1/irs/underlying-monitors/${id}/logic-states`,
@@ -735,7 +734,7 @@ export function fetchUmPctLatestStats() {
   });
 }
 
-/** 单品种组的加仓余缺读数（2026-11-16 双防线口径） */
+/** 单品种组的加仓余缺读数（双防线口径） */
 export interface UmBudgetScopeRow {
   scope: string;
   scope_name: string;
@@ -789,7 +788,6 @@ export function fetchUmBudget(symbol: string, account?: string) {
 }
 
 // ---------------------------------------------------------------- 风险看板
-// 2026-11-08 自 service/api/bills.ts 整体迁入
 
 /** 风险看板查询参数 */
 export interface RiskBoardQueryParams {
@@ -816,7 +814,7 @@ export function fetchRiskBoard(params?: RiskBoardQueryParams, opts?: { silent?: 
   });
 }
 
-/** 风险看板日终重算（POST /irs/run/risk-board，2026-11-14 起纯计算不落库） */
+/** 风险看板日终重算（POST /irs/run/risk-board，纯计算不落库） */
 export function runRiskBoard() {
   return request<Api.Irs.RiskBoardRunResult>({
     url: '/api/v1/irs/run/risk-board',
@@ -824,7 +822,7 @@ export function runRiskBoard() {
   });
 }
 
-// ------------------------------------------------ 标的推演（2026-11-11）
+// ------------------------------------------------ 标的推演
 
 export interface SimulateQuery {
   /** {标的代码: 假设价}；空 = 全部现价（0% 基准） */
@@ -848,7 +846,7 @@ export function simulateIrs(data: SimulateQuery) {
   });
 }
 
-// ------------------------------------------------ 五档档位压力（2026-11-13）
+// ------------------------------------------------ 五档档位压力
 
 export interface SimulateLevelsQuery {
   /** now=即期 / expiry=到期；推演页主时点固定即期 */
@@ -873,7 +871,7 @@ export function simulateLevels(data: SimulateLevelsQuery) {
 }
 
 // ------------------------------------------------ 标的监测抽屉「估值与走势」
-// 2026-11-08：懒加载，一次返回估值分位 / 估值序列 / 累计收益率 / 回撤四块。
+// 懒加载：一次返回估值分位 / 估值序列 / 累计收益率 / 回撤四块。
 // 关联键用 symbol（主表 id 会漂移）；口径全在后端算，前端只渲染。
 
 export interface UmMarketStatsQuery {
@@ -897,7 +895,7 @@ export function fetchUmMarketStats(params: UmMarketStatsQuery) {
 }
 
 // ------------------------------------------------ 标的监测抽屉「财务分析」
-// 2026-11-17：懒加载，财务序列 + 最新报告期快照卡；关联键用 symbol。
+// 懒加载：财务序列 + 最新报告期快照卡；关联键用 symbol。
 // 口径全在后端算（净现比/扣非占比/TTM 差分/单季差分），前端只渲染。
 
 /** 财务分析查询参数 */
@@ -908,7 +906,7 @@ export interface UmFinanceStatsQuery {
   years?: number;
   /** 口径（方案 v8）：annual=近N年年报（默认）/ latest=近12个标准报告期（含单季差分） */
   freq?: 'annual' | 'latest';
-  /** 剔除金融股口径（2026-12-01 增，agg_scope='exfin'，仅指数标的有第二套聚合行；个股忽略） */
+  /** 剔除金融股口径（agg_scope='exfin'，仅指数标的有第二套聚合行；个股忽略） */
   exclude_fin?: boolean;
 }
 

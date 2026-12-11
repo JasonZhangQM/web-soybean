@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 复盘（标的层子组件；2026-11-27 起并入「研究与复盘」Tab，紧跟证伪条件之后）
+ * 复盘（标的层子组件，内嵌于「研究与复盘」Tab）
  *
  * 复盘回答的是「这版研究的结论兑现了没有」，所以每条复盘都必须锚定一版研究
  * （`research_id` → `irs_um_research`）；同一版本可以多次复盘，落笔日期
@@ -194,7 +194,7 @@ async function handleDelete(r: UnderlyingReview) {
       </div>
     </NSpin>
 
-    <!-- 写复盘抽屉（左侧），与逻辑/证伪抽屉同规格 -->
+    <!-- 写复盘抽屉（左侧），与逻辑抽屉同规格 -->
     <NDrawer v-model:show="showModal" placement="left" width="520px" :mask-closable="false">
       <NDrawerContent :title="editingId == null ? '写复盘' : '编辑复盘'" closable :native-scrollbar="false">
         <NForm label-placement="top" :show-feedback="false">

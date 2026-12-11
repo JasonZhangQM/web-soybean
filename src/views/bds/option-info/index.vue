@@ -85,7 +85,7 @@ const productOptions = computed(() =>
  * 交易所下拉：值是 openctp `交易所ID` 原值（全大写，后端按大写精确匹配）。
  *
  * 为什么固定写死 8 个而不从接口动态取：字典里 `exchange` 就这 8 个取值
- * （2026-10-27 实测：DCE 7978 / SHFE 5630 / CZCE 5108 / GFEX 4386 /
+ * （实测 DCE 7978 / SHFE 5630 / CZCE 5108 / GFEX 4386 /
  * INE 784 / CFFEX 712 / SSE 692 / SZSE 620，合计 25,910），
  * 起一个新交易所的概率远低于多加一次请求的成本。⚠️ 将来真加交易所要同步改这里。
  *
@@ -364,16 +364,13 @@ async function addToConfig() {
   loadExisting();
 }
 
-// ===================== 字典刷新（已下线） =====================
+// ===================== 字典刷新（本页无此入口） =====================
 //
-// 2026-10-27 移除页面上的「刷新字典」按钮及其轮询逻辑；随后后端
-// `POST /bds/option-info/sync` 与 `syncOptionInfo()` 也一并删除——那是同一段逻辑的第二层包装。
-//
-// 单刷字典改走批量同步：`startMacroSync({ stages: ['option_info'] })`（后端 `POST /bds/sync/macro`），
-// 调的是同一个 `option_info.fetch_and_store()`，任务化 / 全局互斥 / 行数哨兵一样生效。
+// 单刷字典统一走批量同步：`startMacroSync({ stages: ['option_info'] })`（后端 `POST /bds/sync/macro`），
+// 调的是 `option_info.fetch_and_store()`，任务化 / 全局互斥 / 行数哨兵一样生效。
 // 正常情况由「宏观与基础数据同步」卡片按需勾选，本页不参与触发。
 //
-// 因此本页现在只读 + 「加入同步清单」，`fetchSyncTask` / `syncOptionInfo` 已从 import 移除。
+// 本页只读 + 「加入同步清单」。
 
 onMounted(() => {
   loadMeta();
@@ -455,8 +452,8 @@ onMounted(() => {
         </NFormItem>
 
         <!--
- 加入清单：搜索区的**批量按钮**（不针对某一行）。
-             字典刷新按钮 10-27 已下线（后端接口也已删），刷新改由批量同步的 option_info 段负责 
+ 加入清单：搜索区的**批量按钮**（不针对某一行）；
+             字典刷新由批量同步的 option_info 段负责
 -->
         <NFormItem class="ml-auto">
           <NSpace align="center">

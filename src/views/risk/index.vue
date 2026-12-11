@@ -1,22 +1,20 @@
 <script setup lang="ts">
 /**
- * 风险总览（/risk，2026-11-13 起为顶级菜单、与首页平级，也是登录默认落地页）
+ * 风险总览（/risk：顶级菜单、与首页平级，也是登录默认落地页）
  *
- * 页面本体由原「标的推演」(/irs/simulate) 升级而来：它把标的档位、账户风险、
+ * 页面把标的档位、账户风险、
  * 五档压力、逐仓明细与组合推演放在同一屏，是风险监控与分析的唯一总入口。
  *
- * 左栏：标的监测行卡片（SubjectCard），档位条即假设价滑块（2026-11-15 合一）；
- * 右栏自上而下（2026-11-15）：② 档位压力表（档位选择唯一入口，先选档）→ ① 账户总表
+ * 左栏：标的监测行卡片（SubjectCard），档位条即假设价滑块；
+ * 右栏自上而下：② 档位压力表（档位选择唯一入口，先选档）→ ① 账户总表
  *   → ③ 逐仓总表 → ④ 推演区（保证金结构图 / 组合推演 / 改价小结）。
- *   ⓪ 组合快照表同日整节删除（原有行情新鲜度已移到顶栏）；①②③④ 是绑定组件的分节代号、
+ *   ①②③④ 是绑定组件的分节代号、
  *   不随位置变，组件内注释一律沿用这套编号，⓪ 留空号不复用。
  *
- * ①③ 是 2026-11-13 二次整合后的唯一表：账户风险列表 + 分账户风险指标 → 账户总表，
- * 逐张合约 + 逐仓明细 → 逐仓总表。两表在组件内按「账户」/「账户+合约」join 两路数据，
- * 用两级分组表头把「账户(静态)」与「当前假设·到档（随滑块变）」隔开
- * （账户总表的现价基准列组已于 2026-11-13 删除；现价口径不再逐账户出列，
- *   滑块归零的 0% 基准行即现价口径）。
- * 顶栏固定槽位常驻「行情新鲜度」（2026-11-15 从组合快照表移出，同日该表整节删除），
+ * ①③ 是唯一的账户总表 / 逐仓总表：两表在组件内按「账户」/「账户+合约」join 两路数据，
+ * 静态列与「当前假设·到档（随滑块变）」列并列（列头问号区分口径）；
+ * 账户总表只有到档口径：滑块归零的 0% 基准行即现价口径。
+ * 顶栏固定槽位常驻「行情新鲜度」，
  * 看板未就绪也占位，推演失败 / 未算完照样能看到行情快照日与滞后交易日数。
  *
  * 三路数据、各司其职，不互相推算：
@@ -27,11 +25,11 @@
  * 口径全部后端算（🔒4.13）：前端只做档位条几何、批量套用、join / 排序与 debounce 调度；
  * 请求带序号防竞态。**全标的批量**档位选择唯一入口 = ② 档位压力表（含「现价」基准行），
  * 点击整行 = 批量套用该档到左栏假设价（所见即所得）；顶栏不再重复放批量按钮。
- * 单标的改价走卡片：拖色带 / 点五档标签（等价于旧滑块），不新增第二个批量入口；
+ * 单标的改价走卡片：拖色带 / 点五档标签，不新增第二个批量入口；
  * 无五档版本的标的才在卡片 footer 保留一个降级 NSlider，否则这类标的无法设假设价。
  * IV / 行情变化时三路一起重算、全部就绪后才刷新两张总表，避免静态列与到档列错配。
  *
- * 底部抽屉（2026-11-19）：顶栏「敞口监测」「账单汇总」「交易明细」「期权监测」「贴水监测」
+ * 底部抽屉：顶栏「敞口监测」「账单汇总」「交易明细」「期权监测」「贴水监测」
  * + ①③ 分节栏「账户汇总」「持仓汇总」共七个入口，分别复用对应源页面组件到
  * placement=bottom 抽屉，按需挂载、独立 stateKey 隔离；
  * 「保持一致」靠复用整页而非复制列 / 筛选逻辑，零漂移。
@@ -49,35 +47,35 @@ import {
 import { executeMarketChain } from '@/utils/market-chain';
 import { createTablePagination } from '@/hooks/common/table';
 import { usePageState } from '@/hooks/common/page-state';
-/** 左栏标的卡片：今日待办下线后由 TodayCard 精简而来（去掉待办标签，只留现价/分位/档位条） */
+/** 左栏标的卡片：只留现价 / 分位 / 档位条 */
 import SubjectCard from './modules/SubjectCard.vue';
 import { type SubjectRow, type TierBand, toSubjectRow } from './modules/types';
-/** 标的档案抽屉：直接用标的监测页那一个组件，不复制版式、不跳页（2026-11-13） */
+/** 标的档案抽屉：直接用标的监测页那一个组件，不复制版式、不跳页 */
 import DetailDrawer from '@/views/irs/underlying-monitors/modules/DetailDrawer.vue';
-/** 编辑标的抽屉：与标的监测列表页共用，点「编辑标的信息」原地弹出、不跳页（2026-11-16） */
+/** 编辑标的抽屉：与标的监测列表页共用，点「编辑标的信息」原地弹出、不跳页 */
 import EditDrawer from '@/views/irs/underlying-monitors/modules/EditDrawer.vue';
 /** 右侧各分节的标题栏：直接复用标的监测抽屉档位 Tab 的 SectionBar（灰底横条 + 左色条），样式源唯一 */
 import SectionBar from '@/views/irs/underlying-monitors/modules/SectionBar.vue';
-/** ①③ 两张总表 + ④ 保证金结构图：原 /irs/risk-board 共享组件目录（旧页面已下线） */
+/** ①③ 两张总表 + ④ 保证金结构图：/irs/risk-board 的共享组件目录 */
 import AccountRiskList from '@/views/irs/risk-board/modules/AccountRiskList.vue';
 import ContractTable from '@/views/irs/risk-board/modules/ContractTable.vue';
 import MarginStackChart from '@/views/irs/risk-board/modules/MarginStackChart.vue';
-/** ② 档位压力表：替代旧 11 档涨跌幅情景表 */
+/** ② 档位压力表：五档 + 现价基准，档位选择唯一入口 */
 import LevelPressureTable from './modules/LevelPressureTable.vue';
 /**
- * 底部抽屉：期权 T 型报价 / 贴水监测，直接复用两个源页面组件（2026-11-19）。
+ * 底部抽屉：期权 T 型报价 / 贴水监测，直接复用两个源页面组件。
  * 传入独立 stateKey，避免与 /risk 及彼此共用 route.name 记忆槽（🔒4.2 精神 + 页面记忆隔离）。
  * 展示数据 / 筛选条件 / 列定义完全取自源页面，零复制、零漂移。
  */
 import OptionQuotePage from '@/views/irs/option-quote/index.vue';
 import DiscountsMonitorPage from '@/views/irs/discounts-monitor/index.vue';
-/** 账户汇总 / 持仓汇总：同样改为底部抽屉复用账单两页（2026-11-19） */
+/** 账户汇总 / 持仓汇总：底部抽屉复用账单两页 */
 import GroupAccsPage from '@/views/bills/group-accs/index.vue';
 import GroupSymbolsPage from '@/views/bills/group-symbols/index.vue';
-/** 账单汇总 / 交易明细：同样改为底部抽屉复用账单两页（2026-12-10） */
+/** 账单汇总 / 交易明细：底部抽屉复用账单两页 */
 import BillsGroupPage from '@/views/bills/group/index.vue';
 import BillsListPage from '@/views/bills/bills/index.vue';
-/** 敞口监测（2026-12-11）：原 underlying-monitors 页 Tab 整体迁来，复用同一组件零复制 */
+/** 敞口监测：复用 underlying-monitors 的同一组件，零复制 */
 import ExposureMonitor from '@/views/irs/underlying-monitors/modules/ExposureMonitor.vue';
 /** 顶栏行情新鲜度 + ① 到档口径说明：都来自 risk-board/utils，避免文案另写一份 */
 import { ACCOUNT_AT_NOTES, fmtMoneyShort, staleLabel, staleLevel } from '@/views/irs/risk-board/modules/utils';
@@ -95,8 +93,8 @@ function selectAccount(account: string) {
 
 // ---------------- 左栏：标的监测清单（GET /irs/underlying-monitors） ----------------
 /**
- * 数据源由 GET /irs/today 换成本页唯一需要的标的监测表（2026-11-13 今日待办下线）：
- * 那张表本来就是 um 主表，五档 pp_* / 距档 pv_* / 分位 / zone 全在，只是列存成字符串，
+ * 数据源是本页唯一需要的标的监测表：
+ * 五档 pp_* / 距档 pv_* / 分位 / zone 全在，只是列存成字符串，
  * 由 toSubjectRow 一次性归一化；raw 留着开抽屉当骨架，省一次按 symbol 的回查。
  */
 const loading = ref(false);
@@ -115,13 +113,13 @@ async function load() {
 // 首屏统一在下方 onMounted 里并行拉三路数据，不在各自区块分散挂载（避免重复请求）
 
 /**
- * 左栏标的卡片栏显示开关（2026-11-16）：内存态、不落 localStorage（🔒4.2 精神，每次进页默认展开）。
+ * 左栏标的卡片栏显示开关：内存态、不落 localStorage（🔒4.2 精神，每次进页默认展开）。
  * 收起后右栏 flex-1 自动占满；批量套档唯一入口在 ② 压力表（右栏），收起左栏不影响批量改价，
  * 单标的拖档位条需要先展开。
  */
 const showLeft = ref(true);
 
-// ---------------- 底部数据抽屉：期权 T 型报价 / 贴水监测（2026-11-19） ----------------
+// ---------------- 底部数据抽屉：期权 T 型报价 / 贴水监测 ----------------
 /**
  * 两个抽屉按需挂载（v-if）：打开才渲染源页面组件、才触发其 onMounted 拉数据，
  * 关闭即销毁，不常驻首屏 —— 避免 /risk 首屏多打两组接口。
@@ -130,16 +128,16 @@ const showLeft = ref(true);
  */
 const showOptionQuoteDrawer = ref(false);
 const showDiscountsDrawer = ref(false);
-/** 账户汇总 / 持仓汇总抽屉：由 ① 账户总表 / ③ 逐仓总表分节栏的原跳转链接改来 */
+/** 账户汇总 / 持仓汇总抽屉：入口在 ① 账户总表 / ③ 逐仓总表分节栏 */
 const showAccsDrawer = ref(false);
 const showSymbolsDrawer = ref(false);
-/** 账单汇总 / 交易明细抽屉：顶栏入口（2026-12-10，按钮放在「期权监测」前面） */
+/** 账单汇总 / 交易明细抽屉：顶栏入口，按钮放在「期权监测」前面 */
 const showBillsGroupDrawer = ref(false);
 const showBillsDrawer = ref(false);
-/** 敞口监测抽屉（2026-12-11）：入口在「账单汇总」前面 */
+/** 敞口监测抽屉：入口在「账单汇总」前面 */
 const showExposureDrawer = ref(false);
 
-// ---------------- 标的档案抽屉（2026-11-13：跳页改为页内弹窗） ----------------
+// ---------------- 标的档案抽屉 ----------------
 /**
  * 左栏点标的：就地打开与 /irs/underlying-monitors 完全同一个 DetailDrawer。
  * 左栏数据本身就是监测行（SubjectRow.raw），直接当骨架传，不必再按 symbol 回查一次。
@@ -164,11 +162,11 @@ async function onDrawerChanged() {
   await refreshAll();
 }
 
-// ---------------- 编辑标的（2026-11-16：原地弹窗，不再跳 /irs/underlying-monitors） ----------------
+// ---------------- 编辑标的（原地弹窗） ----------------
 /**
  * 档案抽屉头部「编辑标的信息」→ 直接在本页开共享编辑抽屉。
  * 详情抽屉留在原地（右 72%）、编辑抽屉在左（520px），与标的监测列表页同一套叠层，
- * 关掉编辑就回到档案；不再 router.push 到列表页再点一次编辑。
+ * 关掉编辑就回到档案。
  */
 const showEdit = ref(false);
 const editRow = ref<Api.Irs.UnderlyingMonitor | null>(null);
@@ -211,7 +209,7 @@ function tierSeq(it: SubjectRow): number[] {
 }
 
 /**
- * 降级 NSlider 轴域（2026-11-15 起只服务「无五档版本」分支）：
+ * 降级 NSlider 轴域（只服务「无五档版本」分支）：
  * 同样不留 padding —— 有五档就与主路径档位条同口径 [min(五档,现价), max(五档,现价)]；
  * 真正无五档时没有任何刻度能界定轴域，只能以现价为中心构造 ±30% 可拖范围
  * （这不是 padding，否则 lo=hi 滑块完全不能动）。五档全相同导致 hi<=lo 时也退回这一档。
@@ -239,11 +237,11 @@ function stepOf(ax: { lo: number; hi: number } | null) {
 }
 
 /**
- * 五档 marks 已删除（2026-11-15）：档位条本身就是带真实刻度位置与档名的轴，
- * 比 NSlider marks 更精确；降级分支不再重复写一份硬编码档名（统一由 types.TIER_NAMES 管）。
+ * 不用 NSlider marks：档位条本身就是带真实刻度位置与档名的轴，
+ * 比 NSlider marks 更精确；降级分支也不重复写硬编码档名（统一由 types.TIER_NAMES 管）。
  */
 
-// --------- 全标的批量档位选择：唯一入口 = ② 压力表（顶栏批量按钮 2026-11-13 下线） ---------
+// --------- 全标的批量档位选择：唯一入口 = ② 压力表 ---------
 type BatchKey = 'pp_el' | 'pp_l' | 'pp_m' | 'pp_h' | 'pp_eh' | 'price';
 
 /** 当前生效的批量档位；手动拖色带 / 点档位标签 / 单个回现价后置 null（= 自定义组合） */
@@ -274,7 +272,7 @@ const DOWNSIDE_BATCH: ReadonlySet<string> = new Set(['pp_el', 'pp_l', 'pp_m']);
 /**
  * 把全部标的的假设价套到同一档：每个标的取**自己的**档位价，不是同一个绝对值。
  * - 无版本 / 该档为空 / 非正数 ⇒ 跳过（保持现价），不把 0 / NaN 喂给滑块与后端；
- * - **修正锚（2026-11-16 用户定稿，方向感知）**：已越过档位的标的保持现价、不写
+ * - **修正锚（方向感知）**：已越过档位的标的保持现价、不写
  *   override——下方档位现价已跌破该档 ⇒ 零跌幅（不反弹）、上方档位已涨破 ⇒ 零涨幅，
  *   与后端 `_level_overrides` / `tier_shifts` 同式，保证「点压力表行 → 滑块 → 推演」
  *   与压力表该行数值完全一致；
@@ -337,20 +335,20 @@ let debounceTimer: number | undefined;
 /** 最近一次**已调度**的推演参数快照（overrides + ivMult），调度入口记录；失败清空放行同参重试 */
 let scheduledKey = '';
 
-// ---------------- ①②③ 区数据：风险看板静态卡 + 五档档位压力（2026-11-13） ----------------
+// ---------------- ①②③ 区数据：风险看板静态卡 + 五档档位压力 ----------------
 const board = ref<Api.Irs.RiskBoard | null>(null);
 const boardError = ref('');
 const levels = ref<Api.Irs.SimulateLevelsResult | null>(null);
 const levelsError = ref('');
 
-// ---------------- 待关联成交（T+3 纪律闸，2026-12-08） ----------------
+// ---------------- 待关联成交（T+3 纪律闸） ----------------
 /**
- * 口径：2026-12-08 起「无关联 = 不属于档位规则动作 = 随性交易，需避免」。
- * 位置在逐仓总表之后、保证金结构之前（2026-12-08 由右栏最顶部移来）：
+ * 口径：「无关联 = 不属于档位规则动作 = 随性交易，需避免」。
+ * 位置在逐仓总表之后、保证金结构之前：
  * 它回答的是「前几天有没有乱做」，看完风险图景后收口检查纪律。
  *
- * 只统计 LINK_BASE_DATE 之后的成交：用户已明确**历史交易不补关联**，全量口径会恒返
- * 490 笔早已放弃的欠账，天天挂个红数字只会让人麻木。历史欠账单独报一个数，不告警。
+ * 只统计 LINK_BASE_DATE 之后的成交（历史交易不补关联）：全量口径会恒挂
+ * 一个大数字，天天示警只会让人麻木。历史欠账单独报一个数，不告警。
  */
 const LINK_BASE_DATE = '2026-12-08';
 const pendingLink = ref<{ total: number; history_total: number; cutoff: string | null }>({
@@ -371,7 +369,7 @@ async function loadPendingLink() {
 }
 
 /**
- * 顶栏固定槽位「行情新鲜度」（2026-11-15）：只读 GET /irs/risk-board 的
+ * 顶栏固定槽位「行情新鲜度」：只读 GET /irs/risk-board 的
  * stale_days / data_as_of（期权行情快照日），看板未就绪也占住位置显示「—」。
  * 分档与文案复用 risk-board/utils 的 staleLevel / staleLabel，不另写一套。
  */
@@ -389,7 +387,7 @@ const staleType = computed<'default' | 'success' | 'warning' | 'error'>(() => {
 });
 
 /**
- * 顶栏「提示」告警（2026-11-16）：风险看板 ctx 级 warnings（混日回退、T−1、
+ * 顶栏「提示」告警：风险看板 ctx 级 warnings（混日回退、T−1、
  * IV 反解失败、到期剔除等）常驻顶栏展示；无提示不占位。悬停列出全部条目。
  */
 const boardWarnings = computed(() => board.value?.warnings ?? []);
@@ -402,9 +400,9 @@ function detailOf(error: unknown): string {
 
 /**
  * GET /irs/risk-board：账户静态卡 / 风险预算 / 逐张合约静态列（IV、delta、最大亏损…）。
- * 旧 /irs/risk-board **页面**已下线，但接口保留：日终落库、账户静态卡都还需要它。
- * 预算 2026-11-16 起为档位锚定双防线（修正锚 = min(档位价, 现价)，旧 15% 压力档下线）。
- * detail=false：档位压力自带逐仓明细，不再需要旧的 11 档 grid detail。
+ * 接口保留：日终落库、账户静态卡都还需要它。
+ * 预算为档位锚定双防线（修正锚 = min(档位价, 现价)）。
+ * detail=false：档位压力自带逐仓明细，无需再拉 11 档 grid detail。
  */
 async function loadBoard() {
   const { data, error } = await fetchRiskBoard(
@@ -442,7 +440,7 @@ async function runSim() {
   try {
     const { data, error } = await simulateIrs({
       overrides: Object.fromEntries(overrides),
-      // 主时点固定即期（2026-11-12 取消「即期 / 到期」切换，与标的五档风险指标一致）；
+      // 主时点固定即期（与标的五档风险指标一致）；
       // 逐仓 / 分账户两列 Δ 盈亏仍并列，到期列只作终局对照，不作为组合摘要口径。
       horizon: 'now',
       iv_mult: ivMult.value
@@ -462,7 +460,7 @@ async function runSim() {
 }
 
 /**
- * 三路刷新合并成一个 debounce（2026-11-13 两张总表整合后）：
+ * 三路刷新合并成一个 debounce：
  * - 只改假设价 → 只重算 /irs/simulate，静态卡与五档压力不变；
  * - IV 变化 → 三路一起重算，refreshing 期间不渲染两张总表，
  *   避免「新 IV 的到档值 + 旧 IV 的静态列」在同一行并排错配。
@@ -473,7 +471,7 @@ function simKey(): string {
 }
 
 /**
- * 推演调度（2026-12-08 拆出原 watch 内联逻辑）：
+ * 推演调度：
  * - 拖色带/滑块等连续操作走 400ms debounce 合并；
  * - 批量套档（点压力表档位行）是离散动作，immediate 直达 runSim，省 400ms——
  *   两张总表的到档列只等接口往返（实测 ~200ms），不再有 debounce 空窗。
@@ -527,7 +525,7 @@ async function refreshAll() {
 }
 
 /**
- * 顶栏「一键行情更新」（2026-11-16 由「标的行情」「持仓行情更新」两按钮合并）：
+ * 顶栏「一键行情更新」：
  * 走 executeMarketChain 链式编排 —— 期权行情（bds 后台任务 + 轮询）→ 标的行情
  * （syncIrs('underlying-monitor')：gm current → 写 um.price → flush 触发 pv_* 钩子）
  * → 持仓行情（syncGroup：实时估值 → 账户/标的汇总），依赖顺序颠倒会让持仓估值
@@ -556,7 +554,7 @@ async function handleSyncMarketChain() {
 }
 
 /**
- * 假设档位名（2026-12-08 统一口径）：① 账户总表与 ③ 逐仓总表的分节栏共用同一个值。
+ * 假设档位名：① 账户总表与 ③ 逐仓总表的分节栏共用同一个值。
  * 严格按档位（点压力表行）→ 显示档位名；点「现价基准」→ 现价；
  * 手动拖色带/滑块形成非严格组合 → 自定义组合；没改任何价 → 现价。
  * activeLevel 与 activeBatch 在 applyBatch/setHypo/resetHypo 中同步维护，判 activeBatch 即可。
@@ -588,7 +586,7 @@ function signCls(v: number | null | undefined) {
   return Number(v) > 0 ? 'text-green-500' : 'text-red-500';
 }
 
-/** 表格数字格式与列头口径已下沉到两张总表组件；本页摘要卡 / 改价小结仍用本地紧凑格式 */
+/** 表格数字格式与列头口径在两张总表组件内；本页摘要卡 / 改价小结用本地紧凑格式 */
 /** 假设价读数（档位条下方）：假设 X（±pct%）· 落入 zone_at */
 function hypoText(it: SubjectRow) {
   const v = overrides.get(it.symbol);
@@ -615,7 +613,7 @@ function exposureOfSubject(sym: string | null | undefined) {
 
 /**
  * 左栏标的卡片：按标的项下持仓敞口合计倒序；同值按代码升序兜底（稳定）。
- * 推演结果未到达时保持 /irs/today 的原优先级顺序，不额外按代码重排、避免首屏跳变。
+ * 推演结果未到达时保持接口返回的原优先级顺序，不额外按代码重排、避免首屏跳变。
  */
 const sortedItems = computed(() => {
   if (!Object.keys(subjectExposure.value).length) return items.value;
@@ -625,7 +623,7 @@ const sortedItems = computed(() => {
 });
 
 /**
- * 左栏卡片敞口数字着色依据（2026-12-11）：GET /irs/targets/exposure-monitor 的超限状态。
+ * 左栏卡片敞口数字着色依据：GET /irs/targets/exposure-monitor 的超限状态。
  * 口径同源：标的当前敞口 = bills_group_symbol SUM(risk_exposure)，与卡片 risk_exposure 一致；
  * status='over' = 当前占比 > 目标占比 ⇒ 映射 symbol→true，卡片敞口标红，未超限标蓝。
  */
@@ -729,7 +727,7 @@ watch(showExposureDrawer, show => {
     <!-- 左右两栏 -->
     <div class="min-h-0 flex flex-1 gap-12px">
       <!-- 左栏：标的卡片（档位条即滑块；无五档版本才退回独立 NSlider；按敞口倒序） -->
-      <!-- 2026-11-16 起可收起成 24px 窄条（showLeft），右栏自动占满；批量套档不受影响 -->
+      <!-- 左栏可收起成 24px 窄条（showLeft），右栏自动占满；批量套档不受影响 -->
       <div v-if="showLeft" class="w-380px flex-none overflow-y-auto pr-4px">
         <div class="mb-8px flex items-center justify-between">
           <span class="text-11px text-gray-400">按标的项下持仓风险敞口合计倒序</span>
@@ -765,7 +763,7 @@ watch(showExposureDrawer, show => {
                 :disabled="!it.price"
                 @update:value="(v: number) => setHypo(it, v)"
               />
-              <!-- 读数行常驻：取代旧的分隔线 + 滑块 + marks 三行，卡片整体更紧凑 -->
+              <!-- 读数行常驻 -->
               <div class="flex items-center justify-between text-12px" :class="tiers ? '' : 'mt-6px'">
                 <span :class="overrides.has(it.symbol) ? 'text-green-500' : 'text-gray-400'">
                   假设 {{ hypoText(it).main }}{{ hypoText(it).zone }}
@@ -792,11 +790,11 @@ watch(showExposureDrawer, show => {
       <!-- 右栏：② 档位压力表 → ① 账户总表 → ③ 逐仓总表 → 待关联成交(T+3) → ④ 推演区 -->
       <div class="min-w-0 flex-1 overflow-y-auto">
         <!--
-          ② 档位压力表（2026-11-15 上移到右栏最前）：
+          ② 档位压力表：
           它是档位选择的唯一入口，先选档再看下面两张总表，操作路径更顺。
           五档 + 现价基准，点击整行批量套用左栏滑块；套用遵循修正锚（已越过档位的
           标的保持现价，与后端 _level_overrides 同口径）⇒ 推演结果 = 压力表该行数值。
-          分节栏标签 2026-11-16 起显示**账户视角**（跟随 ① 账户总表选中行）。
+          分节栏标签显示**账户视角**（跟随 ① 账户总表选中行）。
           编号 ①② 是分节代号、不随位置变。
         -->
         <SectionBar title="档位压力表(全标的同步到同一档)">
@@ -827,7 +825,7 @@ watch(showExposureDrawer, show => {
         <SectionBar title="账户总表(点击行切换视角，空账户不列)">
           <NTag size="tiny" :bordered="false" type="info">假设档位 {{ hypoTierLabel }}</NTag>
           <span class="text-12px text-gray-400">静态列不随滑块变 · 到档列跟随左栏假设价</span>
-          <!-- 列平铺后原分组父列消失，其「到档口径」说明改由分节栏问号承载 -->
+          <!-- 「到档口径」说明由分节栏问号承载 -->
           <NTooltip trigger="hover" style="max-width: 420px">
             <template #trigger>
               <span class="text-12px text-gray-400" style="cursor: help">到档口径说明 ?</span>
@@ -869,10 +867,10 @@ watch(showExposureDrawer, show => {
         />
         <NEmpty v-else description="逐仓总表数据准备中…" class="mb-16px" />
 
-        <!-- ④ 推演区（保证金结构 / 组合推演 / 改价小结）；⓪ 组合快照 2026-11-15 已整节删除 -->
+        <!-- ④ 推演区（保证金结构 / 组合推演 / 改价小结） -->
         <!--
-          待关联成交（T+3 纪律闸，2026-12-08）：无关联 = 不属于档位规则动作 = 随性交易。
-          2026-12-08 从右栏最顶部移到保证金结构前面——纪律提醒放在看板尾部收口。
+          待关联成交（T+3 纪律闸）：无关联 = 不属于档位规则动作 = 随性交易。
+          放在保证金结构前面——纪律提醒放在看板尾部收口。
           数字为 0 也要占位：这一节存在本身就是提醒，不能因为没超标就藏起来。
         -->
         <SectionBar title="待关联成交(T+3)">
@@ -1014,7 +1012,7 @@ watch(showExposureDrawer, show => {
                   保证金Δ
                   <b>{{ fmtMoney(result.subjects[sym]?.margin_delta) }}</b>
                 </span>
-                <!-- 到档动作：假设价落进某档 → 该档全部预案动作（2026-12-08 档位动作表口径） -->
+                <!-- 到档动作：假设价落进某档 → 该档全部预案动作 -->
                 <span
                   v-for="a in result.subjects[sym]?.tier_actions_at ?? []"
                   :key="a.action_type"
@@ -1048,7 +1046,7 @@ watch(showExposureDrawer, show => {
     <EditDrawer v-model:show="showEdit" :row="editRow" :allow-delete="false" @changed="onEditChanged" />
 
     <!--
-      底部数据抽屉（2026-11-19）：期权 T 型报价 / 贴水监测。
+      底部数据抽屉：期权 T 型报价 / 贴水监测。
       placement=bottom 全宽铺开，高度给 65vh 保证 18 列 T 型报价与 13 列贴水表可见；
       源页面组件按需挂载（只在抽屉打开时 v-if 触发其 onMounted 拉数），关闭即销毁。
       stateKey 独立隔离，两个抽屉之间、与 /risk 本页的筛选/分页记忆互不干扰。
@@ -1085,7 +1083,7 @@ watch(showExposureDrawer, show => {
         <GroupSymbolsPage v-if="showSymbolsDrawer" state-key="risk_drawer_group_symbols" />
       </NDrawerContent>
     </NDrawer>
-    <!-- 敞口监测抽屉（2026-12-11）：复用 underlying-monitors/modules/ExposureMonitor.vue，按需挂载 -->
+    <!-- 敞口监测抽屉：复用 underlying-monitors/modules/ExposureMonitor.vue，按需挂载 -->
     <NDrawer v-model:show="showExposureDrawer" placement="bottom" height="65vh" :mask-closable="true">
       <NDrawerContent class="monitor-drawer" closable :native-scrollbar="false">
         <template #header>
@@ -1122,7 +1120,7 @@ watch(showExposureDrawer, show => {
 </style>
 
 <!--
-  底部数据抽屉紧凑化（2026-11-19）：抽屉内容 teleport 到 body，scoped :deep() 匹配不稳，
+  底部数据抽屉紧凑化：抽屉内容 teleport 到 body，scoped :deep() 匹配不稳，
   故用非 scoped 样式块 + 唯一类 .monitor-drawer 前缀，确定命中且绝不污染
   option-quote / discounts-monitor 独立路由页。三处压缩：
   ① header 上下 padding（默认 16px 24px → 8px 16px），收掉标题与筛选区之间的大空白；

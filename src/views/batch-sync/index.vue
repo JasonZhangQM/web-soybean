@@ -31,9 +31,9 @@ const bdsStore = useBdsStore();
 // ===================== 共用：轮询闸门 =====================
 
 /**
- * 任务 running 时前端每 3~5s 拉一次 /sync-tasks/{id}。原先只在 onBeforeUnmount
- * 清定时器：浏览器标签页切到后台、或路由页被 KeepAlive 失活时组件并不销毁，
- * 于是「人已经不在这一页，接口还在一直刷」。pageActive 是三个定时器共用的闸门。
+ * 任务 running 时前端每 3~5s 拉一次 /sync-tasks/{id}。浏览器标签页切到后台、
+ * 或路由页被 KeepAlive 失活时组件并不销毁，若只在 onBeforeUnmount 清定时器，
+ * 会「人已经不在这一页，接口还在一直刷」。pageActive 是三个定时器共用的闸门。
  */
 let pageActive = true;
 
@@ -63,8 +63,7 @@ const TABLE_OPTIONS = [
 ];
 
 /**
- * 默认不勾选、也不被「全选」选中的表（历史行情 2026-11-16 起改为默认勾选）。
- * 「指数财务聚合」2026-11-16 起移出批量同步表项，改为下方独立卡片执行。
+ * 默认不勾选、也不被「全选」选中的表；当前为空（历史行情默认勾选）。
  */
 const DEFAULT_UNCHECKED_TABLES: string[] = [];
 
@@ -84,8 +83,8 @@ const scopeOptions = [
   { label: '指数成分股', value: 'index' },
   { label: '指定行业', value: 'industry' },
   { label: '手写清单', value: 'explicit' }
-  // 「监测标的」档 2026-11-15 取消：宏观与基础数据同步的「历史行情」段已在后端
-  // 固定取「A股指数 ∪ 监测标的」去重合集，本卡片不再需要重复提供该范围。
+  // 宏观与基础数据同步的「历史行情」段已在后端固定取「A股指数 ∪ 监测标的」
+  // 去重合集，本卡片无需重复提供该范围。
 ];
 
 /**
@@ -223,7 +222,7 @@ const scopeLabelMap: Record<string, string> = {
   index: '指数成分股',
   industry: '指定行业',
   explicit: '手写清单',
-  // 历史任务/脚本仍可能带 scope=watch（前端选项已取消），保留标签避免进度面板显示裸值
+  // 库里仍可能有 scope=watch 的历史任务/脚本，保留标签避免进度面板显示裸值
   watch: '监测标的'
 };
 const scopeExtraLabel = computed(() => {
@@ -336,8 +335,8 @@ async function handleStop() {
  * 运行中：用任务参数回填表单（锁定显示，避免用户误以为改了就生效）
  *
  * ⚠️ 除 index_code / industry_name / symbols 外，其余参数都是 bds_sync_task 的
- *    **独立列**、不在 scope_params JSON 里。此前误从 scope_params 读取 ⇒
- *    typeof 判断恒为 false ⇒ 运行中回填从未生效（已改为读 task 列）。
+ *    **独立列**、不在 scope_params JSON 里 —— 必须直接读 task 列，
+ *    从 scope_params 里 typeof 判断只会恒为 false。
  */
 function fillFormFromTask(data: Api.Bds.SyncTask) {
   const p = (data.scope_params || {}) as Record<string, unknown>;
@@ -364,9 +363,9 @@ function fillFormFromTask(data: Api.Bds.SyncTask) {
  * - option_market：期权行情页自带的「行情同步」（`/bds/option-market/sync`），
  *   任务在那边轮询；这里漏掉它会把 `scope='option_market'` + `tables=['option-market']`
  *   塞进批量同步表单（下拉无此选项），之后点「启动」还会被后端判「未知 scope」
- * - option_info：期权合约字典同步（`POST /bds/option-info/sync`，**10-27 晚已删除**）。
- *   现在只能经「宏观与基础数据同步」卡片的 `option_info` 段触发；但 scope 仍必须排除——
- *   库里留着 10-27 之前创建的历史任务（scope='option_info'），最新一条若正好是它，
+ * - option_info：期权合约字典同步（`POST /bds/option-info/sync` 接口已下线）。
+ *   只能经「宏观与基础数据同步」卡片的 `option_info` 段触发；但 scope 仍必须排除——
+ *   库里留有历史任务（scope='option_info'），最新一条若正好是它，
  *   不排除就会被卡片 1 抢走并误填表单。
  * 漏掉任意一个都会被卡片 1 抢走并误填表单（一键同步任务的 tables 是段名、不是表名）
  */
@@ -386,7 +385,7 @@ const NON_BATCH_SCOPES = [
   // 串联同步链（页面顶部「串联同步」卡片自行按 scope 认领；子任务各自有 scope 不在此列）
   'chained_sync',
   // 风险情景网格落库（/bills/sync/group 末段自动触发，无人手动轮询；但它会成为「最新任务」，
-  // 不排除就会被卡片 1 抢走并误填表单；风险看板已迁至 irs，scope 同步改名）
+  // 不排除就会被卡片 1 抢走并误填表单）
   'irs_risk'
 ];
 
@@ -1318,7 +1317,7 @@ onMounted(async () => {
   // 认领：从最近 20 条任务里按 scope 各自查找（对齐估值分位/最新分位两张卡的机制）。
   // 不能用 fetchLatestSyncTask：串联链运行中（乃至结束后）最新一条是 scope='chained_sync'
   // 的链任务行，按「latest 一条」分派会让其余卡片认领不到自己的子任务，
-  // 连单卡历史结果回显都被链行遮住（2026-11-24 修复）。
+  // 连单卡的结果回显也会被链行遮住。
   const { data: tasks, error } = await fetchSyncTasks(20);
   if (!error && Array.isArray(tasks)) {
     // 各卡 scope 独立认领：找到自己 scope 的最新一条（列表按创建时间倒序）

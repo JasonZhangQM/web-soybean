@@ -127,7 +127,7 @@ export function syncHistoryMarketIndex() {
 export interface HistoryTargetsResolveParams {
   /** 待校验的标的代码清单 */
   symbols: string[];
-  /** explicit=手写清单；watch=旧「监测标的」档（前端选项已取消，API 兼容保留）；仅影响提示文案 */
+  /** explicit=手写清单；watch=「监测标的」档（前端不再产出，API 兼容保留）；仅影响提示文案 */
   scope?: 'watch' | 'explicit';
 }
 
@@ -458,7 +458,7 @@ export function startMacroSync(req: MacroSyncRequest = {}) {
 
 /** 批量同步请求体 */
 export interface BatchSyncRequest {
-  /** 同步范围: all/index/industry/explicit（watch 为旧「监测标的」档，前端选项已取消、API 兼容保留） */
+  /** 同步范围: all/index/industry/explicit（watch 为「监测标的」档，前端不再产出、API 兼容保留） */
   scope: string;
   /**
    * scope=index 时的指数代码清单（多选）
@@ -469,7 +469,7 @@ export interface BatchSyncRequest {
   index_code?: string;
   /** scope=industry 时填行业名，如 银行 */
   industry?: string;
-  /** scope=explicit 时填手写清单；scope=watch（旧档）时填监测标的清单 */
+  /** scope=explicit 时填手写清单；scope=watch 时填监测标的清单 */
   symbols?: string[];
   /** 要同步的表列表，默认 6 张全跑 */
   tables?: string[];
@@ -685,9 +685,7 @@ export function fetchOptionInfoLatestDate() {
 }
 
 /**
- * ~~刷新合约字典（独立端点）~~ —— 2026-10-27 晚已下线，函数一并删除。
- *
- * 后端 `POST /bds/option-info/sync` 已移除：批量同步的 `option_info` 段调的是同一个
+ * 本文件不提供单刷字典函数：批量同步的 `option_info` 段调的是同一个
  * `option_info.fetch_and_store()`，要单刷字典走 `startMacroSync({ stages: ['option_info'] })`
  * 即可。任务化 / 全局互斥 / 行数哨兵在那边同样生效。
  */

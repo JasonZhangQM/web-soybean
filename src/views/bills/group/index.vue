@@ -10,7 +10,7 @@ import { createTablePagination } from '@/hooks/common/table';
 defineOptions({ name: 'BillsGroupPage' });
 
 /**
- * 独立页面记忆槽的 key（2026-12-10）：仅当本组件被嵌进别的页面（如 /risk 的底部抽屉）时传入，
+ * 独立页面记忆槽的 key：仅当本组件被嵌进别的页面（如 /risk 的底部抽屉）时传入，
  * 避免与宿主页的 usePageState 共用 route.name 槽互相覆盖筛选条件 / 分页。
  * 不传（独立路由页）时行为完全不变，仍按 route.name 记忆。
  */
@@ -153,7 +153,7 @@ function renderMultiplier(row: Api.Bills.Group) {
   return val != null ? String(val) : '-';
 }
 
-// ===== 风险敞口设置弹窗（2026-11-20：去掉收益试算时间/市值更新时间的修改入口） =====
+// ===== 风险敞口设置弹窗（仅可修改风险敞口一项） =====
 
 const editingId = ref<number | null>(null);
 const editingLabel = ref<string>('');

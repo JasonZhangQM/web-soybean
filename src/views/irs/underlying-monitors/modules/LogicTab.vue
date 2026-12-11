@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 投资逻辑（2026-11-09 起并入「研究与复盘」Tab，不再是顶层 TabPane）
+ * 投资逻辑（并入「研究与复盘」Tab）
  *
  * 两条数据模型事实决定了这里的交互：
  * 1. **不是版本化的**：`irs_um_logic` 的唯一键是 (symbol, seq)，只有当前态，
@@ -11,8 +11,8 @@
  * ⚠️ 行内改状态必须回填其余字段：`PUT /logic` 是**全字段覆盖**（后端无条件
  * `row.content = payload.content`），只传 seq+state 会把 content 写成空串。
  *
- * 证伪条件已于 2026-11-27 删除（只在研报文件中维护），`irs_um_invalidate`
- * 表与相关 API 已随 DDL 一并移除。
+ * 证伪条件不在系统内维护（只在研报文件中），`irs_um_invalidate`
+ * 表与相关 API 均不存在。
  */
 import { ref, reactive, computed, h, onMounted } from 'vue';
 import { NButton, NSelect, NTag } from 'naive-ui';
@@ -39,7 +39,7 @@ async function loadLogic() {
 }
 onMounted(loadLogic);
 
-/** 状态取值以 `models.UnderlyingLogic.STATE_CHOICES` 为准；这里曾写成「受损」，会让按 state 聚合漏数 */
+/** 状态取值以 `models.UnderlyingLogic.STATE_CHOICES` 为准；写错会让按 state 聚合漏数 */
 const STATE_OPTIONS = [
   { value: '完好', label: '完好' },
   { value: '减弱', label: '减弱' },
@@ -198,7 +198,7 @@ const logicColumns = [
   }
 ];
 
-/** 状态标签用（逻辑表的 state 现在是下拉，这里只保留给摘要复用） */
+/** 顶部摘要标签用（逻辑表 state 走行内下拉，不经过这两个计数） */
 const logicBrokenCount = computed(() => logic.value.filter(l => l.state === '破坏').length);
 const logicWeakenedCount = computed(() => logic.value.filter(l => l.state === '减弱').length);
 </script>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 研究与复盘 Tab（2026-11-09 逻辑并入 + 研究录入改左侧抽屉；2026-11-27 复盘 Tab 并入）
+ * 研究与复盘 Tab
  *
  * 语义同档位：**选新日期 = 新建一版，选已有日期 = 改那一版**。
  * 系统只存「决策所需的最小结构化信息」，一个职责只归一个字段：
@@ -12,9 +12,9 @@
  * 顶部「新增一版研究」+ 行内「编辑」/「沿用新建」共用；编辑锁**定稿日**，避免按日期 upsert 时
  * 静默复制成新一版。保存成功才关抽屉，失败保留已填内容。
  *
- * 「逻辑」「复盘」不再单独占 Tab，作为子组件依次插在研究版本表之后；
+ * 「逻辑」「复盘」作为子组件依次插在研究版本表之后；
  * 内容顺序：研究版本表 → 逻辑 → 复盘 → 状态演化 → 剧本盈亏归因。
- * 证伪条件已于 2026-11-27 移出系统（只在研报文件中维护），保存时不再做证伪条数软校验。
+ * 证伪条件不在系统内维护（只在研报文件中），保存时不做证伪条数软校验。
  */
 import { ref, reactive, computed, h, onMounted } from 'vue';
 import { NButton, NTag } from 'naive-ui';
@@ -75,7 +75,7 @@ const form = reactive<{
   research_date: string | null;
   data_asof: string | null;
   thesis: string;
-  /** 结论改为下拉选项（clearable），清空时为 null */
+  /** 结论为下拉选项（clearable），清空时为 null */
   conclusion: string | null;
   max_risk: string;
   pre_condition: string;
@@ -296,7 +296,7 @@ async function loadLogicRows() {
  *   状态行  逻辑1：完好(2026-09-01) → 减弱(2026-10-15) → 破坏(2026-11-20)
  *   定价行  逻辑1 · 定价：未定价(2026-09-01) → 充分定价(2026-11-20)
  * 首节点 = 逻辑标注 + 首次登记的状态合成一步；日期只展示日期部分。
- * 证伪已删除（2026-11-27），残留 invalidate 行过滤；subject_id 找不到对应逻辑
+ * 系统已无证伪字段，残留 invalidate 行会被过滤；subject_id 找不到对应逻辑
  * （逻辑被删）时回退用 逻辑#id 标注，演化记录不丢。
  */
 function buildChains(logs: Api.Irs.UnderlyingLogicState[]) {
@@ -391,7 +391,7 @@ const planMap = computed(() => {
 type AttributionRow = Api.Bills.AttributionPlan & { plan_label: string };
 
 /** 归因行：把裸 plan_id 补成「档位·动作」可读名。
- *  档位动作 2026-12-10 起为全局预案，plan_id 不再携带标的信息——
+ *  档位动作为全局预案，plan_id 不携带标的信息——
  *  本标的的过滤由 bills 端点按成交归属（bills_group_symbol.underlying_symbol）完成。 */
 const attributionRows = computed<AttributionRow[]>(() => {
   if (!attribution.value) return [];
@@ -465,10 +465,10 @@ onMounted(() => {
     </SectionBar>
     <UnderlyingDataTable :columns="columns" :data="research" :page-size="5" hide-when-fit />
 
-    <!-- 投资逻辑（2026-11-09 并入；证伪已于 2026-11-27 移出系统，只在研报文件中维护） -->
+    <!-- 投资逻辑：子组件内嵌；证伪不在系统内（只在研报文件中维护） -->
     <LogicTab :um-id="umId" :symbol="symbol" @dirty="onChildDirty" />
 
-    <!-- 复盘（原独立 Tab，2026-11-27 并入，紧跟逻辑之后） -->
+    <!-- 复盘：子组件，紧跟逻辑之后 -->
     <ReviewTab :um-id="umId" :symbol="symbol" @dirty="onChildDirty" />
 
     <!-- 复盘视图：状态演化（逻辑状态 + 定价情况两行成对）+ 剧本盈亏归因（P3-3） -->

@@ -1,14 +1,14 @@
 <script setup lang="ts">
 /**
- * 逐仓总表（/risk 右栏 ③，2026-11-13 合并「逐张合约」+「逐仓明细」）
+ * 逐仓总表（/risk 右栏 ③）
  *
  * 两路数据按 (账户 + 合约) join，行集实测一一对应（10↔10、键无重复无孤儿）：
  * - board.positions（GET /irs/risk-board）：合约静态列，只在首屏 / IV / 行情更新时变；
  * - sim.position_rows（POST /irs/simulate）：当前假设价的到档列，每次滑块 debounce 重算。
- * 两组列用两级分组表头隔开。「当前保证金」列已于 2026-11-13 按要求删除；
- * 2026-11-15 新增「到期累计盈亏」列（紧邻到期Δ）= 本行当前盈亏 + 到期Δ盈亏，全部品种纳入；
+ * 两组列用两级分组表头隔开。
+ * 「到期累计盈亏」列（紧邻到期Δ）= 本行当前盈亏 + 到期Δ盈亏，全部品种纳入；
  * 口径文案与账户总表共用 utils.CUM_PNL_NOTES / PF_NOW_NOTES。
- * 同日统一价源：「当前盈亏」列优先取 sim 的模型盯市值（含盯市修正），board 账面值仅兜底；
+ * 价源口径：「当前盈亏」列优先取 sim 的模型盯市值（含盯市修正），board 账面值仅兜底；
  * 故 join 后两路 pf_now 不再要求相等，差额恰为盯市修正。
  * 逐仓只保留到档口径（假设价下的占用），现价占用不再逐仓重复；滑块归零的 0% 基准行即现价口径。
  *
@@ -22,7 +22,7 @@ import { computed, h } from 'vue';
 import type { DataTableColumns } from 'naive-ui';
 import { CUM_PNL_NOTES, PF_NOW_NOTES, deltaPnlHeader, fmtMoney, fmtPrice, metricHeader, pnl } from './utils';
 
-/** 基准价→情景价专用：最多 2 位小数、去尾零（2026-11-24 用户定稿），不改全站 fmtPrice 的 4 位口径 */
+/** 基准价→情景价专用：最多 2 位小数、去尾零，不改全站 fmtPrice 的 4 位口径 */
 function fmtPrice2(v: number | null | undefined): string {
   if (v == null || Number.isNaN(Number(v))) return '-';
   return Number(v)
@@ -61,13 +61,13 @@ interface MergedPosition extends Api.Irs.RiskBoardPosition {
   margin_delta: number | null;
 }
 
-/** 逐仓粒度 Δ 盈亏列头口径（自 index.vue 迁入）；与档位 Tab 的「只统计该标的项下持仓」不同，勿照抄 */
+/** 逐仓粒度 Δ 盈亏列头口径；与档位 Tab 的「只统计该标的项下持仓」不同，勿照抄 */
 const SIM_POS_DELTA_SCOPE =
   '两列都是相对当前的 Δ（V(S1)−V(S0)），逐仓按该合约重估值统计。即期：改价未命中的持仓价格冻结、Δ 恒 0；到期：所有期权（含冻结行）时间价值归零，Δ 也含这部分 ⇒ 只有 Σ即期Δ 可与组合 Δ盈亏对账。证券/期货两列恒等，差异只来自期权；「到期累计盈亏」列按用户口径把本行「当前盈亏」与「到期Δ」相加。「当前盈亏」已补盯市修正，与本列 Δ 同为结算价/BS 口径。';
 
 /**
- * 「单价」列口径（2026-11-13 由「盯市单价」改名）：三类持仓价源与量纲都不同，
- * 原名「盯市」只对期权成立 —— 期货/证券取的是持仓现价，不是结算价。
+ * 「单价」列口径：三类持仓价源与量纲都不同，
+ * 期货/证券取的是持仓现价，不是盯市（结算）价——「盯市」只对期权成立。
  */
 const PX_SCOPE = [
   '期权 = 盯市价：取 bds_option_market 当日结算价（settle），缺失时降级最新价（price），与 IV 反解、净值估值同一价源。',
@@ -89,9 +89,9 @@ function tailOrder(a: MergedPosition, b: MergedPosition) {
 }
 
 /**
- * 排序与原「逐仓明细」逐字一致：标的项下敞口合计倒序 → 同标的聚拢（名称 / 代码）→
+ * 排序：标的项下敞口合计倒序 → 同标的聚拢（名称 / 代码）→
  * 组内逐仓敞口倒序 → 未归属固定排最后 → 账户 / 合约 / 行权价兜底稳定。
- * 账户视角过滤沿用「逐张合约」：ALL 展示全部，否则只留该账户持仓。
+ * 账户视角过滤：ALL 展示全部，否则只留该账户持仓。
  */
 const rows = computed<MergedPosition[]>(() => {
   const simMap = new Map<string, Api.Irs.SimulatePositionRow>();
@@ -142,17 +142,13 @@ function marginDelta(v: number | null | undefined) {
 /**
  * 两级分组表头：顶层冻结列「标的」「合约」(跨两行) + 静态组（board，不随滑块变）
  * / 到档组（sim，每次改价重算）。
- * 2026-11-13 调整：标的、风险敞口归位到静态组（都取 board 静态值、不随假设价变），
- * 落位「标的 → 合约 → 风险敞口」；「最大亏损」列删除 —— 与风险敞口同源同值，重复。
- * 同轮再调：删「方向」列（期权多空可由张数正负读出）；「品种 + C/P + 行权价」三列
- * 并成一列「品种」（期权显示「认购 3.900」，C/P 与品种同义、靠配色区分）。
- * 2026-11-15：标的、合约要冻结 ⇒ 提到顶层（naive-ui fixed 只认顶层列），静态组标题相应改。
- * 2026-11-20：删「账户」「品种」列——账户视角切换在账户总表完成、品种可由合约代码读出。
+ * 标的、风险敞口都在静态组（都取 board 静态值、不随假设价变），
+ * 落位「标的 → 合约 → 风险敞口」。
  */
 const columns = computed<DataTableColumns<MergedPosition>>(() => [
-  // 2026-11-15 冻结「标的」「合约」。⚠️ naive-ui 的 fixed 只认顶层列（use-scroll.mjs
+  // ⚠️ naive-ui 的 fixed 只认顶层列（use-scroll.mjs
   // 的 leftFixedColumnsRef 只 filter props.columns）：写在分组 children 里无效、写在
-  // 父 group 上会把静态组 12 列全冻住 ⇒ 两列提到顶层，分组表头自动给 rowSpan=2。
+  // 父 group 上会把静态组 12 列全冻住 ⇒ 「标的」「合约」两列放顶层，分组表头自动给 rowSpan=2。
   {
     title: '标的',
     key: 'subject',
@@ -165,7 +161,7 @@ const columns = computed<DataTableColumns<MergedPosition>>(() => [
     key: 'symbol',
     width: 170,
     fixed: 'left' as const,
-    // 2026-11-19 取消跳转链接：改为普通文字，与「标的」等其余列样式一致
+    // 普通文字（非跳转链接），与「标的」等其余列样式一致
     render: (p: MergedPosition) => p.symbol
   },
   {
@@ -181,14 +177,13 @@ const columns = computed<DataTableColumns<MergedPosition>>(() => [
       },
       { title: '数量', key: 'qty', width: 60, align: 'right' as const },
       {
-        // 2026-11-13 列名「盯市单价」→「单价」：期货/证券取的并非盯市（结算）价，
-        // 原名只对期权成立；口径差异收在 tooltip 里，不占版面
+        // 期货/证券取的并非盯市（结算）价，「单价」比「盯市单价」准确；
+        // 口径差异收在 tooltip 里，不占版面
         title: metricHeader('单价', PX_SCOPE),
         key: 'px',
         width: 80,
         align: 'right' as const,
-        // 原来只有期权有价（后端仅期权分支输出 px），期货/证券显示 '—'；
-        // 现由后端三类持仓一律给 px。缺价（无行情）时后端给 null，这里 `== null` 一并兜 undefined
+        // 后端三类持仓一律给 px；缺价（无行情）时后端给 null，这里 `== null` 一并兜 undefined
         render: (p: MergedPosition) => (p.px == null ? '—' : fmtPrice(p.px))
       },
       {
@@ -199,7 +194,7 @@ const columns = computed<DataTableColumns<MergedPosition>>(() => [
         render: (r: MergedPosition) => fmtMoney(r.risk_exposure)
       },
       {
-        // 2026-11-15：优先显示推演侧模型盯市值（与到期Δ同源），board 账面值仅兜底
+        // 优先显示推演侧模型盯市值（与到期Δ同源），board 账面值仅兜底
         title: metricHeader('当前盈亏', PF_NOW_NOTES),
         key: 'pf_now',
         width: 100,
@@ -248,7 +243,7 @@ const columns = computed<DataTableColumns<MergedPosition>>(() => [
         render: (r: MergedPosition) => pnl(r.delta_pnl_expiry)
       },
       {
-        // 2026-11-15：与「到期Δ」并列，= 当前盈亏 + 到期Δ；口径文案与账户总表共用
+        // 与「到期Δ」并列，= 当前盈亏 + 到期Δ；口径文案与账户总表共用
         title: metricHeader('到期累计盈亏', CUM_PNL_NOTES),
         key: 'cum_pnl_expiry',
         width: 100,
@@ -284,7 +279,7 @@ function rowKey(p: MergedPosition) {
   return `${p.acct}-${p.symbol}`;
 }
 
-/** 改价命中行高亮（与原逐仓明细一致） */
+/** 改价命中行高亮 */
 function rowProps(r: MergedPosition) {
   return { style: r.changed ? 'background: rgba(93,202,165,0.08);' : '' };
 }
@@ -296,13 +291,6 @@ function rowProps(r: MergedPosition) {
     只保留一行口径说明 + 裸 NDataTable；单根元素让父页传的 class（mb-16px）正常生效。
   -->
   <div>
-    <!--
- <div class="mb-6px text-11px text-gray-400">
-      共 {{ rows.length }} 仓 · 假设档位：{{ levelLabel || '现价' }}（点击档位压力表切换）。
-      静态组取风险看板（不随滑块变）、到档组取当前推演（每次改价重算），两组保证金时点不同，不可相加对账；
-      「无上限」为数学上界，非风险预算。
-    </div> 
--->
     <NDataTable
       :columns="columns"
       :data="rows"
