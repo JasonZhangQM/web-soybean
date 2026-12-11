@@ -31,14 +31,15 @@
  * 无五档版本的标的才在卡片 footer 保留一个降级 NSlider，否则这类标的无法设假设价。
  * IV / 行情变化时三路一起重算、全部就绪后才刷新两张总表，避免静态列与到档列错配。
  *
- * 底部抽屉（2026-11-19）：顶栏「账单汇总」「交易明细」「期权监测」「贴水监测」
- * + ①③ 分节栏「账户汇总」「持仓汇总」共六个入口，分别复用对应源页面组件到
+ * 底部抽屉（2026-11-19）：顶栏「敞口监测」「账单汇总」「交易明细」「期权监测」「贴水监测」
+ * + ①③ 分节栏「账户汇总」「持仓汇总」共七个入口，分别复用对应源页面组件到
  * placement=bottom 抽屉，按需挂载、独立 stateKey 隔离；
  * 「保持一致」靠复用整页而非复制列 / 筛选逻辑，零漂移。
  */
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { NAlert, NButton, NDrawer, NDrawerContent, NEmpty, NSlider, NTag, NTooltip } from 'naive-ui';
 import {
+  fetchExposureMonitor,
   fetchPendingLinkBills,
   fetchRiskBoard,
   fetchUnderlyingMonitors,
@@ -76,6 +77,8 @@ import GroupSymbolsPage from '@/views/bills/group-symbols/index.vue';
 /** 账单汇总 / 交易明细：同样改为底部抽屉复用账单两页（2026-12-10） */
 import BillsGroupPage from '@/views/bills/group/index.vue';
 import BillsListPage from '@/views/bills/bills/index.vue';
+/** 敞口监测（2026-12-11）：原 underlying-monitors 页 Tab 整体迁来，复用同一组件零复制 */
+import ExposureMonitor from '@/views/irs/underlying-monitors/modules/ExposureMonitor.vue';
 /** 顶栏行情新鲜度 + ① 到档口径说明：都来自 risk-board/utils，避免文案另写一份 */
 import { ACCOUNT_AT_NOTES, fmtMoneyShort, staleLabel, staleLevel } from '@/views/irs/risk-board/modules/utils';
 
@@ -133,6 +136,8 @@ const showSymbolsDrawer = ref(false);
 /** 账单汇总 / 交易明细抽屉：顶栏入口（2026-12-10，按钮放在「期权监测」前面） */
 const showBillsGroupDrawer = ref(false);
 const showBillsDrawer = ref(false);
+/** 敞口监测抽屉（2026-12-11）：入口在「账单汇总」前面 */
+const showExposureDrawer = ref(false);
 
 // ---------------- 标的档案抽屉（2026-11-13：跳页改为页内弹窗） ----------------
 /**
@@ -503,6 +508,7 @@ onMounted(() => {
   void loadBoard();
   void loadLevels();
   void loadPendingLink();
+  void loadExposureStatus();
   // 首次立即算一次 0% 基准（与风险看板、档位压力表对照）
   void runSim();
 });
@@ -542,6 +548,7 @@ async function handleSyncMarketChain() {
       await load();
       if (activeBatch.value && activeBatch.value !== 'price') applyBatch(activeBatch.value);
       await refreshAll();
+      void loadExposureStatus(); // 持仓行情更新后 risk_exposure 可能变，超限状态同步刷新
     }
   } finally {
     chainLoading.value = false;
@@ -616,6 +623,24 @@ const sortedItems = computed(() => {
     (a, b) => exposureOfSubject(b.symbol) - exposureOfSubject(a.symbol) || a.symbol.localeCompare(b.symbol)
   );
 });
+
+/**
+ * 左栏卡片敞口数字着色依据（2026-12-11）：GET /irs/targets/exposure-monitor 的超限状态。
+ * 口径同源：标的当前敞口 = bills_group_symbol SUM(risk_exposure)，与卡片 risk_exposure 一致；
+ * status='over' = 当前占比 > 目标占比 ⇒ 映射 symbol→true，卡片敞口标红，未超限标蓝。
+ */
+const exposureOver = ref<Record<string, boolean>>({});
+
+async function loadExposureStatus() {
+  const { data, error } = await fetchExposureMonitor();
+  if (error || !data?.items) return;
+  exposureOver.value = Object.fromEntries(data.items.filter(i => i.status === 'over').map(i => [i.symbol, true]));
+}
+
+// 敞口监测抽屉关闭后重拉：抽屉内可能改了目标比例 / 总体敞口，卡片超限状态要跟上
+watch(showExposureDrawer, show => {
+  if (!show) void loadExposureStatus();
+});
 </script>
 
 <template>
@@ -663,7 +688,11 @@ const sortedItems = computed(() => {
       </div>
       <!-- 右侧只留行情相关操作；档位选择统一交给 ② 压力表，避免同一动作两个入口 -->
       <div class="ml-auto flex items-center gap-6px">
-        <!-- 底部数据抽屉入口：账单汇总 / 交易明细 / 期权 T 型报价 / 贴水监测，复用源页面，筛选项与数据完全一致 -->
+        <!-- 底部数据抽屉入口：敞口监测 / 账单汇总 / 交易明细 / 期权 T 型报价 / 贴水监测，复用源页面，筛选项与数据完全一致 -->
+        <NButton size="tiny" @click="showExposureDrawer = true">
+          <template #icon><SvgIcon icon="mdi:gauge" /></template>
+          敞口监测
+        </NButton>
         <NButton size="tiny" @click="showBillsGroupDrawer = true">
           <template #icon><SvgIcon icon="mdi:clipboard-text-outline" /></template>
           账单汇总
@@ -720,6 +749,7 @@ const sortedItems = computed(() => {
             :key="it.symbol"
             :subject="it"
             :hypo-price="overrides.get(it.symbol) ?? null"
+            :exposure-over="exposureOver[it.symbol]"
             @detail="goDetail(it)"
             @pick="(v: number) => setHypo(it, v)"
           >
@@ -1053,6 +1083,15 @@ const sortedItems = computed(() => {
           <RouterLink to="/bills/group-symbols" class="hover:underline">持仓汇总</RouterLink>
         </template>
         <GroupSymbolsPage v-if="showSymbolsDrawer" state-key="risk_drawer_group_symbols" />
+      </NDrawerContent>
+    </NDrawer>
+    <!-- 敞口监测抽屉（2026-12-11）：复用 underlying-monitors/modules/ExposureMonitor.vue，按需挂载 -->
+    <NDrawer v-model:show="showExposureDrawer" placement="bottom" height="65vh" :mask-closable="true">
+      <NDrawerContent class="monitor-drawer" closable :native-scrollbar="false">
+        <template #header>
+          <RouterLink to="/irs/underlying-monitors" class="hover:underline">敞口监测</RouterLink>
+        </template>
+        <ExposureMonitor v-if="showExposureDrawer" />
       </NDrawerContent>
     </NDrawer>
     <NDrawer v-model:show="showBillsGroupDrawer" placement="bottom" height="65vh" :mask-closable="true">

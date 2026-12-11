@@ -12,8 +12,6 @@ import { fmtMoney, fmtPrice, metricHeader } from '@/views/irs/risk-board/modules
 import DetailDrawer from './modules/DetailDrawer.vue';
 /** 新增/编辑抽屉：2026-11-16 从本页抽出共享，/risk 的档案抽屉也用同一份（不再跳页） */
 import EditDrawer from './modules/EditDrawer.vue';
-/** 敞口监测 Tab（2026-12-10）：总体风险敞口设置 + 标的占比监测 */
-import ExposureMonitor from './modules/ExposureMonitor.vue';
 
 defineOptions({ name: 'IrsUnderlyingMonitorsPage' });
 
@@ -395,88 +393,81 @@ onMounted(async () => {
 
 <template>
   <div class="p-16px">
-    <!-- 2026-12-10 改造：页级 Tab 拆分「标的列表」与「敞口监测」，两 Tab 数据独立加载 -->
-    <NTabs type="line" animated>
-      <NTabPane name="list" tab="标的列表">
-        <NCard :bordered="false" class="card-wrapper mb-16px" size="small">
-          <NForm inline label-placement="left" :show-feedback="false" class="flex flex-wrap gap-12px">
-            <NFormItem label="代码">
-              <NSelect
-                v-model:value="searchParams.symbol"
-                :options="searchSymbolOptions"
-                :loading="searchSymbolLoading"
-                filterable
-                remote
-                clearable
-                placeholder="代码搜索"
-                style="width: 240px"
-                @search="handleSearchSymbolSearch"
-                @update:value="handleSearch"
-              />
-            </NFormItem>
-            <NFormItem label="主题">
-              <NSelect
-                v-model:value="searchParams.theme"
-                :options="themeOptions"
-                multiple
-                clearable
-                filterable
-                placeholder="全部"
-                style="width: 220px"
-                @update:value="handleSearch"
-              />
-            </NFormItem>
-            <NFormItem label="研究">
-              <NSelect
-                v-model:value="searchParams.research_state"
-                :options="researchStateOptions"
-                clearable
-                placeholder="全部"
-                style="width: 140px"
-                @update:value="handleSearch"
-              />
-            </NFormItem>
-            <NFormItem>
-              <NSpace>
-                <NButton @click="handleSearch">搜索</NButton>
-                <NButton @click="handleReset">重置</NButton>
-              </NSpace>
-            </NFormItem>
-            <NFormItem class="ml-auto">
-              <NSpace>
-                <NButton :loading="syncYearLoading" @click="handleSyncYear">
-                  <template #icon><SvgIcon icon="mdi:sync" /></template>
-                  年度
-                </NButton>
-                <NButton :loading="syncLoading" @click="handleSync">
-                  <template #icon><SvgIcon icon="mdi:sync" /></template>
-                  行情
-                </NButton>
-                <NButton @click="handleAdd">
-                  <template #icon><SvgIcon icon="mdi:plus" /></template>
-                  新增
-                </NButton>
-              </NSpace>
-            </NFormItem>
-          </NForm>
-        </NCard>
-        <NCard :bordered="false" class="card-wrapper">
-          <NDataTable
-            :columns="columns"
-            :data="tableData"
-            :loading="loading"
+    <!-- 2026-12-11 敞口监测移到 /risk 底部抽屉（复用同一组件），本页恢复单视图标的列表 -->
+    <NCard :bordered="false" class="card-wrapper mb-16px" size="small">
+      <NForm inline label-placement="left" :show-feedback="false" class="flex flex-wrap gap-12px">
+        <NFormItem label="代码">
+          <NSelect
+            v-model:value="searchParams.symbol"
+            :options="searchSymbolOptions"
+            :loading="searchSymbolLoading"
+            filterable
             remote
-            :pagination="pagination"
-            :scroll-x="scrollX"
-            @update:page="handlePageChange"
-            @update:page-size="handlePageSizeChange"
+            clearable
+            placeholder="代码搜索"
+            style="width: 240px"
+            @search="handleSearchSymbolSearch"
+            @update:value="handleSearch"
           />
-        </NCard>
-      </NTabPane>
-      <NTabPane name="exposure" tab="敞口监测">
-        <ExposureMonitor />
-      </NTabPane>
-    </NTabs>
+        </NFormItem>
+        <NFormItem label="主题">
+          <NSelect
+            v-model:value="searchParams.theme"
+            :options="themeOptions"
+            multiple
+            clearable
+            filterable
+            placeholder="全部"
+            style="width: 220px"
+            @update:value="handleSearch"
+          />
+        </NFormItem>
+        <NFormItem label="研究">
+          <NSelect
+            v-model:value="searchParams.research_state"
+            :options="researchStateOptions"
+            clearable
+            placeholder="全部"
+            style="width: 140px"
+            @update:value="handleSearch"
+          />
+        </NFormItem>
+        <NFormItem>
+          <NSpace>
+            <NButton @click="handleSearch">搜索</NButton>
+            <NButton @click="handleReset">重置</NButton>
+          </NSpace>
+        </NFormItem>
+        <NFormItem class="ml-auto">
+          <NSpace>
+            <NButton :loading="syncYearLoading" @click="handleSyncYear">
+              <template #icon><SvgIcon icon="mdi:sync" /></template>
+              年度
+            </NButton>
+            <NButton :loading="syncLoading" @click="handleSync">
+              <template #icon><SvgIcon icon="mdi:sync" /></template>
+              行情
+            </NButton>
+            <NButton @click="handleAdd">
+              <template #icon><SvgIcon icon="mdi:plus" /></template>
+              新增
+            </NButton>
+          </NSpace>
+        </NFormItem>
+      </NForm>
+    </NCard>
+    <NCard :bordered="false" class="card-wrapper">
+      <NDataTable
+        :columns="columns"
+        :data="tableData"
+        :loading="loading"
+        remote
+        :pagination="pagination"
+        :scroll-x="scrollX"
+        @update:page="handlePageChange"
+        @update:page-size="handlePageSizeChange"
+      />
+    </NCard>
 
     <!-- 标的档案抽屉：概览 / 研究与复盘 / 档位 / 剧本与成交 -->
     <DetailDrawer

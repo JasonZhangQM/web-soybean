@@ -27,6 +27,11 @@ const props = defineProps<{
   subject: SubjectRow;
   /** 假设价：传了就在刻度条上叠第二游标 */
   hypoPrice?: number | null;
+  /**
+   * 敞口超限（2026-12-11）：父页从 GET /irs/targets/exposure-monitor 拉 status='over'
+   * 的标的映射。true = 当前敞口占比 > 目标占比 ⇒ 敞口数字标红；false/undefined = 未超限标蓝。
+   */
+  exposureOver?: boolean;
 }>();
 
 /** 档位条定位结果透传给父页 setHypo；回现价由读数行按钮直接调父页 resetHypo */
@@ -69,6 +74,15 @@ const nameDanger = computed(() => {
   const r = props.subject.raw;
   return !r.research_conclusion || (!!r.next_review && r.next_review < new Date().toISOString().slice(0, 10));
 });
+
+/**
+ * 敞口数字着色（2026-12-11 用户定稿）：超限红、未超限蓝；
+ * 敞口为空（未设置）仍走灰色，不参与红蓝着色。
+ */
+const exposureCls = computed(() => {
+  if (props.subject.risk_exposure == null) return 'text-gray-400';
+  return props.exposureOver ? 'text-red-500' : 'text-blue-500';
+});
 </script>
 
 <template>
@@ -79,7 +93,7 @@ const nameDanger = computed(() => {
           {{ subject.name || subject.symbol }}
         </NButton>
         <!-- 风险敞口 / 市值 / 浮动盈亏（标的项下持仓聚合，bills_group_symbol 口径）；档位带不再占头部 -->
-        <span class="text-12px" :class="subject.risk_exposure == null ? 'text-gray-400' : 'font-600'">
+        <span class="text-12px" :class="[exposureCls, subject.risk_exposure == null ? '' : 'font-600']">
           敞口 {{ fmtExposure(subject.risk_exposure) }}
         </span>
         <span class="text-12px" :class="subject.value_total == null ? 'text-gray-400' : 'font-600'">

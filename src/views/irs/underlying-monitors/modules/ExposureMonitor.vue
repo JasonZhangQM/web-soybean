@@ -51,6 +51,13 @@ async function fetchData() {
 
 const hasConfig = computed(() => (mon.value?.total_risk_exposure ?? null) !== null);
 
+/** 标的行按当前敞口倒序（2026-12-11）：敞口大的排前面；无敞口的行沉底、代码升序兜底保持稳定 */
+const sortedItems = computed(() =>
+  [...(mon.value?.items ?? [])].sort(
+    (a, b) => (b.current_exposure ?? 0) - (a.current_exposure ?? 0) || a.symbol.localeCompare(b.symbol)
+  )
+);
+
 // 使用率进度条只到 100%，超出部分用文字+红色表达（NProgress 不接受 >100）
 const usageBarPct = computed(() => Math.min(mon.value?.usage_pct ?? 0, 100));
 const usageOver = computed(() => (mon.value?.usage_pct ?? 0) > 100);
@@ -272,7 +279,7 @@ onMounted(async () => {
     <NCard :bordered="false" class="card-wrapper">
       <NDataTable
         :columns="columns"
-        :data="mon?.items ?? []"
+        :data="sortedItems"
         :loading="loading"
         :scroll-x="scrollX"
         :row-key="(r: ExposureRow) => r.symbol"
